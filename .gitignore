@@ -1,0 +1,17 @@
+# secrets / local
+.env
+.DS_Store
+__pycache__/
+*.pyc
+
+# raw capture folder: 130 MB video + full-size HEIC photos (too big for GitHub; people & number plates visible)
+SHABBIR VILLA/
+
+# reference photos used by the "compare with photo" overlay.
+# They show people and a car number plate. Delete this line ONLY if the repo is private.
+assets/photos/
+
+# local scratch
+test.html
+_old-prototype/
+.claude/

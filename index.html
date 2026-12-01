@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shabbir Villa — 3D Garden Studio</title>
+<meta name="description" content="An interactive, to-scale 3D model of Shabbir Villa and its garden, for planning a landscape remodel.">
+<meta name="theme-color" content="#101416">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b2a1f'/%3E%3Cpath d='M16 5l9 8v3h-2v10H9V16H7v-3z' fill='%238bd450'/%3E%3Crect x='13' y='18' width='6' height='8' fill='%231b2a1f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+
+<div id="loading">
+  <div class="loadcard">
+    <div class="logo big"><svg viewBox="0 0 32 32"><path d="M16 4l11 9v3h-2v11H7V16H5v-3z"/><rect x="13" y="18" width="6" height="9" class="cut"/></svg></div>
+    <h1>Shabbir Villa</h1>
+    <p id="loadmsg">Preparing the garden…</p>
+    <div class="bar"><i id="loadbar"></i></div>
+  </div>
+</div>
+
+<div id="app">
+  <header id="top">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 32 32"><path d="M16 4l11 9v3h-2v11H7V16H5v-3z"/><rect x="13" y="18" width="6" height="9" class="cut"/></svg></div>
+      <div class="bt"><b>Shabbir Villa</b><span>3D Garden Studio</span></div>
+    </div>
+    <div class="seg" id="viewseg" role="tablist" aria-label="Camera mode">
+      <button data-view="orbit" class="on" title="Orbit around the property">Orbit</button>
+      <button data-view="walk" title="Walk through at eye height (W A S D)">Walk</button>
+      <button data-view="top" title="Top-down plan">Plan</button>
+    </div>
+    <select id="vpsel" title="Jump to a viewpoint"></select>
+    <div class="spacer"></div>
+    <div class="tgroup">
+      <button id="undoBtn" class="ib" title="Undo (Ctrl+Z)" disabled>↶</button>
+      <button id="redoBtn" class="ib" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
+    </div>
+    <button id="beforeBtn" class="pill" title="Hold to see the garden as it is today">Before / After</button>
+    <button id="shareBtn" class="pill primary">Share</button>
+    <button id="helpBtn" class="ib" title="Help">?</button>
+  </header>
+
+  <aside id="side">
+    <nav id="rail">
+      <button data-tab="add" class="on" title="Add plants & objects"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>Add</span></button>
+      <button data-tab="ground" title="Paint lawn, paths, paving"><svg viewBox="0 0 24 24"><path d="M4 18c3-6 5-6 8-3s5 2 8-4M4 21h16"/></svg><span>Ground</span></button>
+      <button data-tab="env" title="Sun, shadows, layers"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>Sun</span></button>
+      <button data-tab="designs" title="Save, share, compare"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span>Designs</span></button>
+      <button data-tab="calib" title="Check scale against your photos"><svg viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21zM8 12l2 2M11 9l2 2M14 6l2 2"/></svg><span>Accuracy</span></button>
+    </nav>
+    <div id="panels">
+      <button id="collapse" title="Hide panel">‹</button>
+
+      <!-- ADD -->
+      <section data-panel="add" class="on">
+        <h2>Add to garden</h2>
+        <input id="search" type="search" placeholder="Search plants, structures…" autocomplete="off">
+        <div id="cats" class="chips"></div>
+        <div id="catalog" class="grid"></div>
+        <div id="placebox" class="card hidden">
+          <div class="row"><b id="placeName">—</b><button id="placeStop" class="mini">Done</button></div>
+          <label>Rotation <output id="placeRotO">0°</output><input id="placeRot" type="range" min="0" max="360" step="5" value="0"></label>
+          <label>Size <output id="placeScaleO">100%</output><input id="placeScale" type="range" min="30" max="300" step="5" value="100"></label>
+          <div id="placeParams"></div>
+          <p class="hint">Click the ground to place. <kbd>Q</kbd>/<kbd>E</kbd> rotate · <kbd>[</kbd>/<kbd>]</kbd> size · <kbd>G</kbd> grid snap · <kbd>Esc</kbd> stop.</p>
+        </div>
+        <p class="hint">Tip: click any item in the garden to select it, drag to move. <kbd>Del</kbd> removes it.</p>
+      </section>
+
+      <!-- GROUND -->
+      <section data-panel="ground">
+        <h2>Paint the ground</h2>
+        <div id="surfaces" class="surfaces"></div>
+        <div class="seg small" id="paintmode"><button data-pm="brush" class="on">Brush</button><button data-pm="area">Fill area</button></div>
+        <label>Brush size <output id="brushO">1.4 m</output><input id="brushSize" type="range" min="0.3" max="6" step="0.1" value="1.4"></label>
+        <label>Strength <output id="strengthO">100%</output><input id="brushStr" type="range" min="0.15" max="1" step="0.05" value="1"></label>
+        <div id="areaBtns" class="row hidden"><button id="polyDone" class="btn primary">Fill area</button><button id="polyUndo" class="btn">Undo point</button></div>
+        <p class="hint" id="paintHint">Drag on the ground to paint. Right-drag to orbit, scroll to zoom.</p>
+        <hr>
+        <label>Grass detail <output id="tuftO">100%</output><input id="tuftDen" type="range" min="0" max="1" step="0.05" value="1"></label>
+        <div class="row"><button id="stopPaint" class="btn">Stop painting</button><button id="resetGround" class="btn danger">Reset ground</button></div>
+      </section>
+
+      <!-- SUN / LAYERS -->
+      <section data-panel="env">
+        <h2>Sun &amp; shadows</h2>
+        <label>Time of day <output id="hourO">15:30</output><input id="hour" type="range" min="4.5" max="20" step="0.05" value="15.5"></label>
+        <div class="row"><button id="playDay" class="btn">▶ Day cycle</button><button id="night" class="btn">☾ Evening lights</button></div>
+        <label>Date <input id="date" type="date"></label>
+        <div class="chips" id="seasons">
+          <button data-d="03-21">Spring equinox</button><button data-d="06-21">Summer solstice</button><button data-d="09-23">Autumn equinox</button><button data-d="12-21">Winter solstice</button>
+        </div>
+        <p class="hint">Sun position is calculated for the plot's coordinates (19.99°N 72.73°E), so shadows are real for any date and hour.</p>
+        <h2>Layers</h2>
+        <label class="chk"><input type="checkbox" id="lyGate" checked> Main gate open</label>
+        <label class="chk"><input type="checkbox" id="lyPlants" checked> Trees, palms &amp; shrubs <small style="color:var(--mute)">(untick to see the bare ground)</small></label>
+        <label class="chk"><input type="checkbox" id="lyExisting" checked> Existing items (as photographed)</label>
+        <label class="chk"><input type="checkbox" id="lySurround" checked> Neighbouring buildings &amp; trees</label>
+        <label class="chk"><input type="checkbox" id="lyDims"> Boundary dimensions</label>
+        <label class="chk"><input type="checkbox" id="lyShadow" checked> Shadows</label>
+        <label class="chk"><input type="checkbox" id="lyRoof" checked> Fog / haze</label>
+        <h2>Display</h2>
+        <div class="seg small" id="units"><button data-u="m" class="on">Metres</button><button data-u="ft">Feet</button></div>
+        <div class="seg small" id="quality"><button data-q="low">Light</button><button data-q="med" class="on">Balanced</button><button data-q="high">Best</button></div>
+      </section>
+
+      <!-- DESIGNS -->
+      <section data-panel="designs">
+        <h2>Designs</h2>
+        <div class="row"><input id="designName" type="text" placeholder="Name this design…" maxlength="40"><button id="saveDesign" class="btn primary">Save</button></div>
+        <div id="designList" class="dlist"></div>
+        <h2>Share &amp; export</h2>
+        <div class="stack">
+          <button id="copyLink" class="btn primary">Copy share link</button>
+          <button id="exportJson" class="btn">Download design (.json)</button>
+          <label class="btn file">Import design…<input id="importJson" type="file" accept="application/json,.json" hidden></label>
+          <button id="shot" class="btn">Save picture (PNG)</button>
+          <button id="resetAll" class="btn danger">Reset to the existing garden</button>
+        </div>
+        <p class="hint">A share link contains <i>only your changes</i> (placed items + ground paint), so it is short and works on any copy of this site.</p>
+      </section>
+
+      <!-- ACCURACY -->
+      <section data-panel="calib">
+        <h2>Check &amp; correct the scale</h2>
+        <p class="hint">The model was built from your map screenshot (scale bar: 20 m) and photos. <b>Everything below is editable</b> — measure the real thing once and type it in.</p>
+        <div class="card">
+          <div class="row"><b>Plot boundary</b><label class="chk tiny"><input type="checkbox" id="dragCorners"> drag corners</label></div>
+          <div id="edgeList" class="edges"></div>
+          <p class="hint">Change an edge length: the next corner moves along that edge. Or tick “drag corners” and pull the yellow handles on the ground.</p>
+        </div>
+        <div class="card">
+          <b>Villa position</b>
+          <label>East–west (m) <input id="hx" type="number" step="0.1"></label>
+          <label>North–south (m) <input id="hz" type="number" step="0.1"></label>
+          <label>Rotation (°) <input id="hr" type="number" step="0.5"></label>
+        </div>
+        <div class="card">
+          <div class="row"><b>Compare with your photos</b></div>
+          <div id="photoList" class="photos"></div>
+          <label>Overlay opacity <output id="ovO">50%</output><input id="ovOp" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+          <label class="chk"><input type="checkbox" id="ovOn"> Show photo over the 3D view</label>
+          <p class="hint">Tap a photo: the camera jumps to roughly where it was taken. Fade between the photo and the model to spot differences, then fix them with the tools above.</p>
+        </div>
+        <div class="row"><button id="measureBtn" class="btn">📏 Measure</button><button id="clearMeasure" class="btn">Clear</button></div>
+      </section>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="c"></canvas>
+    <img id="photoOverlay" alt="" hidden>
+    <div id="labels"></div>
+    <div id="compass" title="North"><i></i><b>N</b></div>
+    <div id="banner" class="hidden"></div>
+    <div id="toast"></div>
+    <div id="inspector" class="hidden">
+      <div class="row"><b id="insName">Item</b><button id="insClose" class="mini">✕</button></div>
+      <div id="insNote" class="note"></div>
+      <label>Rotation <output id="insRotO">0°</output><input id="insRot" type="range" min="0" max="360" step="1"></label>
+      <label>Size <output id="insScaleO">100%</output><input id="insScale" type="range" min="20" max="400" step="1"></label>
+      <div id="insParams"></div>
+      <div class="xz"><label>X <input id="insX" type="number" step="0.1"></label><label>Z <input id="insZ" type="number" step="0.1"></label></div>
+      <div class="row"><button id="insDup" class="btn">Duplicate</button><button id="insDel" class="btn danger">Delete</button></div>
+    </div>
+    <div id="toolbar">
+      <button data-tool="select" class="on" title="Select & move (V)">↖ Select</button>
+      <button data-tool="measure" title="Measure distances (M)">📏 Measure</button>
+      <span id="toolhint"></span>
+    </div>
+    <div id="joystick"><i></i></div>
+    <div id="walkhint">Walk mode — <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · drag to look · <kbd>Shift</kbd> run · <kbd>Esc</kbd> exit</div>
+    <button id="mobileToggle" title="Panels">☰</button>
+  </main>
+</div>
+
+<div id="modal" class="hidden"><div class="mcard" id="mcard"></div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
