@@ -70,36 +70,36 @@ export function photoTex(name, { repeat = true, mirror = true, srgb = true, flat
 }
 
 // ── walls ────────────────────────────────────────────────────────────────────
-/** weathered white plaster with streaks, damp, peeling — tile = 4 m */
+/** weathered white plaster with streaks, damp, peeling — tile = 4 m. Stains at 512, grain at 1024 (cheap + sharp). */
 export function plaster(tone = 'white') {
   return cached('plaster:' + tone, () => {
-    const W = 512, c = canvas(W, W), g = c.getContext('2d'), img = g.createImageData(W, W), d = img.data;
+    const S = 512, W = 1024, lo = canvas(S, S), lg = lo.getContext('2d'), img = lg.createImageData(S, S), d = img.data;
     const base = tone === 'white' ? [244, 242, 234] : tone === 'grey' ? [190, 188, 180] : tone === 'cream' ? [228, 214, 176] : [200, 196, 186];
-    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-      const u = x / W, v = y / W;
-      const blot = pfbm(u, v, 3, 3, 4, 1);
-      const streak = pfbm(u, v, 22, 2, 3, 5);
-      const fine = pfbm(u, v, 64, 64, 2, 9);
-      const stain = Math.max(0, blot - .46) * 2.2;
-      const damp = Math.pow(v, 5) * .22;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = x / S, v = y / S;
+      const blot = pfbm(u, v, 3, 3, 4, 1), streak = pfbm(u, v, 22, 2, 3, 5), fine = pfbm(u, v, 48, 48, 2, 9);
+      const stain = Math.max(0, blot - .46) * 2.2, damp = Math.pow(v, 5) * .22;
       const dirt = stain * .2 + (streak - .5) * .2 + damp * .8 + (fine - .5) * .05;
-      const green = Math.max(0, pfbm(u, v, 5, 5, 3, 3) - .6) * 1.6 * (0.3 + v * .7);
-      const i = (y * W + x) * 4;
+      const green = Math.max(0, pfbm(u, v, 5, 5, 3, 3) - .62) * 0.9 * (0.3 + v * .7);
+      const i = (y * S + x) * 4;
       d[i] = base[0] * (1 - dirt * .85) * (1 - green * .12) - green * 12;
       d[i + 1] = base[1] * (1 - dirt * .8) * (1 - green * .02) - green * 2;
-      d[i + 2] = base[2] * (1 - dirt * .95) - green * 20;
-      d[i + 3] = 255;
+      d[i + 2] = base[2] * (1 - dirt * .95) - green * 20; d[i + 3] = 255;
     }
-    g.putImageData(img, 0, 0);
-    // peeling patches (exposed cement)
+    lg.putImageData(img, 0, 0);
+    const c = canvas(W, W), g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(lo, 0, 0, W, W);
     const r = rng(77);
-    for (let i = 0; i < 5; i++) {
-      const x = r() * W, y = r() * W, rw = 10 + r() * 24, rh = 8 + r() * 18;
-      g.fillStyle = rgb(206, 202, 192, .5); g.beginPath(); g.ellipse(x, y, rw, rh, r() * 3, 0, 7); g.fill();
-    }
+    for (let i = 0; i < 6; i++) { const x = r() * W, y = r() * W, rw = 20 + r() * 50, rh = 14 + r() * 36; g.fillStyle = rgb(206, 202, 192, .45); g.beginPath(); g.ellipse(x, y, rw, rh, r() * 3, 0, 7); g.fill(); }
+    // fine render grain + hairline cracks
+    const id = g.getImageData(0, 0, W, W), q = id.data; let s = 1234567;
+    for (let i = 0; i < W * W; i++) { s = (s * 1664525 + 1013904223) >>> 0; const n = ((s >>> 24) - 128) * .085; q[i * 4] += n; q[i * 4 + 1] += n; q[i * 4 + 2] += n * .9; }
+    g.putImageData(id, 0, 0);
+    g.strokeStyle = 'rgba(70,64,56,.18)'; g.lineWidth = 1.2;
+    for (let i = 0; i < 9; i++) { let x = r() * W, y = r() * W; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 14; k++) { x += (r() - .5) * 36; y += r() * 26; g.lineTo(x, y); } g.stroke(); }
     return finish(c);
   });
 }
+
 /** compound-wall grey concrete */
 export function concreteGrey() { return cached('cgrey', () => {
   const W = 256, c = canvas(W, W), g = c.getContext('2d'), img = g.createImageData(W, W), d = img.data;
@@ -155,29 +155,36 @@ export function balusters() { return cached('balusters', () => {
 // ── foliage ──────────────────────────────────────────────────────────────────
 function leaf(g, x, y, len, wid, ang, c1, c2, vein = true) {
   g.save(); g.translate(x, y); g.rotate(ang);
-  const gr = g.createLinearGradient(0, -wid, 0, wid); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
-  g.fillStyle = gr; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * .25, -wid, len * .75, -wid * .8, len, 0); g.bezierCurveTo(len * .75, wid * .8, len * .25, wid, 0, 0); g.fill();
-  if (vein) { g.strokeStyle = 'rgba(210,235,170,.4)'; g.lineWidth = Math.max(.7, wid * .07); g.beginPath(); g.moveTo(0, 0); g.lineTo(len * .96, 0); g.stroke(); }
+  const gr = g.createLinearGradient(0, -wid, 0, wid); gr.addColorStop(0, c1); gr.addColorStop(.5, c1); gr.addColorStop(1, c2);
+  g.fillStyle = gr; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * .22, -wid * 1.05, len * .72, -wid * .85, len, 0); g.bezierCurveTo(len * .72, wid * .85, len * .22, wid * 1.05, 0, 0); g.fill();
+  if (wid > 4) { g.strokeStyle = 'rgba(18,42,10,.38)'; g.lineWidth = Math.max(.7, wid * .045); g.stroke(); }
+  if (vein && wid > 6) {
+    g.strokeStyle = 'rgba(214,236,168,.5)'; g.lineWidth = Math.max(.8, wid * .06); g.beginPath(); g.moveTo(len * .02, 0); g.lineTo(len * .95, 0); g.stroke();
+    g.strokeStyle = 'rgba(200,226,150,.22)'; g.lineWidth = Math.max(.6, wid * .03);
+    for (let k = 1; k < 7; k++) { const t = k / 7, vx = len * t, vy = wid * .62 * Math.sin(Math.PI * Math.min(1, t * .95)); g.beginPath(); g.moveTo(vx, 0); g.lineTo(vx + len * .12, -vy); g.moveTo(vx, 0); g.lineTo(vx + len * .12, vy); g.stroke(); }
+    g.fillStyle = 'rgba(255,255,230,.08)'; g.beginPath(); g.ellipse(len * .45, -wid * .25, len * .3, wid * .25, 0, 0, 7); g.fill();
+  }
   g.restore();
 }
-/** generic broad-leaf spray. kind: mango | plain | plumeria | karanj | guava | curry | ixoraLeaf */
+/** generic broad-leaf spray. kind: mango | plain | plumeria | karanj | guava | curry | bright */
 export function leafTex(kind = 'plain') { return cached('leaf:' + kind, () => {
-  const W = 256, c = canvas(W, W), g = c.getContext('2d'), r = rng(kind.length * 31 + kind.charCodeAt(0));
+  const W = 512, c = canvas(W, W), g = c.getContext('2d'), r = rng(kind.length * 31 + kind.charCodeAt(0));
   const cfg = {
-    mango:    { n: 9,  len: 120, wid: 15, c1: '#2f5a1f', c2: '#1d3d14', spread: 1.5 },
-    plain:    { n: 10, len: 80,  wid: 22, c1: '#4d8a2c', c2: '#2c5a1a', spread: 2.6 },
-    plumeria: { n: 5,  len: 112, wid: 30, c1: '#6aa63a', c2: '#3c7226', spread: 2.0 },
-    karanj:   { n: 8,  len: 90,  wid: 24, c1: '#5a9a34', c2: '#2f6620', spread: 2.4 },
-    guava:    { n: 9,  len: 86,  wid: 28, c1: '#4f8a30', c2: '#2c5a1a', spread: 2.4 },
-    curry:    { n: 12, len: 54,  wid: 14, c1: '#3f8a2b', c2: '#245d1c', spread: 2.8 },
-    bright:   { n: 10, len: 84,  wid: 22, c1: '#8cbd3e', c2: '#4e8a2a', spread: 2.6 },
-  }[kind] || {};
+    mango:    { n: 10, len: 250, wid: 30, c1: '#35661f', c2: '#1d4012' },
+    plain:    { n: 11, len: 170, wid: 46, c1: '#4f8f2c', c2: '#2b5c19' },
+    plumeria: { n: 5,  len: 228, wid: 60, c1: '#6fae3c', c2: '#3b7326' },
+    karanj:   { n: 8,  len: 190, wid: 50, c1: '#5f9f35', c2: '#2f6620' },
+    guava:    { n: 9,  len: 180, wid: 56, c1: '#528f30', c2: '#2b5a19' },
+    curry:    { n: 14, len: 118, wid: 30, c1: '#3f8a2b', c2: '#235b1a' },
+    bright:   { n: 11, len: 175, wid: 46, c1: '#8fc040', c2: '#4e8a2a' },
+  }[kind] || { n: 10, len: 170, wid: 46, c1: '#4f8f2c', c2: '#2b5c19' };
+  // twig
+  g.strokeStyle = '#4a3a22'; g.lineWidth = 4; g.beginPath(); g.moveTo(W * .5, W * .56); g.quadraticCurveTo(W * .5, W * .4, W * .5 + (r() - .5) * 60, W * .3); g.stroke();
   for (let i = 0; i < cfg.n; i++) {
-    const a = (i / cfg.n) * Math.PI * 2 * (kind === 'mango' ? .5 : 1) + r() * .5 + (kind === 'mango' ? 1.2 : 0);
-    const R = kind === 'mango' ? 0 : 8 + r() * 30;
-    const x = W / 2 + Math.cos(a) * R * .4, y = W / 2 + Math.sin(a) * R * .4 + (kind === 'mango' ? -60 : 0);
-    const tone = .85 + r() * .3;
-    leaf(g, x, y, cfg.len * (.8 + r() * .35), cfg.wid * (.85 + r() * .3), a + (r() - .5) * .4, shade(cfg.c1, tone), shade(cfg.c2, tone));
+    const a = (i / cfg.n) * Math.PI * 2 * (kind === 'mango' ? .55 : 1) + r() * .5 + (kind === 'mango' ? 1.1 : 0);
+    const R = kind === 'mango' ? 0 : 16 + r() * 52, x = W / 2 + Math.cos(a) * R * .45, y = W / 2 + Math.sin(a) * R * .45 + (kind === 'mango' ? -110 : 0);
+    const tone = .8 + r() * .38;
+    leaf(g, x, y, cfg.len * (.78 + r() * .4), cfg.wid * (.85 + r() * .3), a + (r() - .5) * .45, shade(cfg.c1, tone), shade(cfg.c2, tone));
   }
   return finish(c, { repeat: false });
 }); }
@@ -185,21 +192,19 @@ function shade(hex, k) { const n = parseInt(hex.slice(1), 16); const r = Math.mi
 
 /** feathery bipinnate foliage (rain tree / gulmohar / neem-like) */
 export function featherTex(kind = 'rain') { return cached('feather:' + kind, () => {
-  const W = 256, c = canvas(W, W), g = c.getContext('2d'), r = rng(kind === 'rain' ? 3 : 8);
-  const col = kind === 'rain' ? ['#6aa13a', '#3d7326'] : kind === 'gulmohar' ? ['#79b04a', '#3f7a28'] : ['#6b9d3a', '#3a6b25'];
+  const W = 512, c = canvas(W, W), g = c.getContext('2d'), r = rng(kind === 'rain' ? 3 : 8);
+  const col = kind === 'rain' ? ['#78b33f', '#3d7326'] : kind === 'gulmohar' ? ['#86bd4e', '#3f7a28'] : ['#74a63e', '#3a6b25'];
   for (let s = 0; s < 6; s++) {
-    const a = -Math.PI / 2 + (s - 2.5) * .5 + (r() - .5) * .2, L = 120 + r() * 40;
-    const ox = W / 2, oy = W - 18;
-    g.strokeStyle = 'rgba(70,90,40,.9)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); g.stroke();
-    for (let k = 1; k < 11; k++) {
-      const t = k / 11, px = ox + Math.cos(a) * L * t, py = oy + Math.sin(a) * L * t;
+    const a = -Math.PI / 2 + (s - 2.5) * .5 + (r() - .5) * .2, L = 250 + r() * 70, ox = W / 2, oy = W - 30;
+    g.strokeStyle = 'rgba(86,104,48,.95)'; g.lineWidth = 3; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); g.stroke();
+    for (let k = 1; k < 14; k++) {
+      const t = k / 14, px = ox + Math.cos(a) * L * t, py = oy + Math.sin(a) * L * t;
       for (const sd of [-1, 1]) {
-        const pa = a + sd * 1.15, pl = 28 * (1 - t * .55);
-        g.strokeStyle = 'rgba(80,110,50,.8)'; g.lineWidth = 1; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(pa) * pl, py + Math.sin(pa) * pl); g.stroke();
-        for (let m = 1; m < 6; m++) {
-          const mt = m / 6, lx = px + Math.cos(pa) * pl * mt, ly = py + Math.sin(pa) * pl * mt;
-          leaf(g, lx, ly, 8, 2.6, pa + sd * .9, shade(col[0], .9 + r() * .2), col[1], false);
-          leaf(g, lx, ly, 8, 2.6, pa - sd * .9, shade(col[0], .9 + r() * .2), col[1], false);
+        const pa = a + sd * 1.1, pl = 66 * (1 - t * .5);
+        g.strokeStyle = 'rgba(96,126,56,.85)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(pa) * pl, py + Math.sin(pa) * pl); g.stroke();
+        for (let m = 1; m < 9; m++) {
+          const mt = m / 9, lx = px + Math.cos(pa) * pl * mt, ly = py + Math.sin(pa) * pl * mt, k2 = .85 + r() * .3;
+          leaf(g, lx, ly, 15, 4.4, pa + sd * .9, shade(col[0], k2), col[1], false); leaf(g, lx, ly, 15, 4.4, pa - sd * .9, shade(col[0], k2 * .95), col[1], false);
         }
       }
     }
@@ -209,13 +214,13 @@ export function featherTex(kind = 'rain') { return cached('feather:' + kind, () 
 
 /** thuja / cypress scale-foliage spray */
 export function thujaTex() { return cached('thuja', () => {
-  const W = 256, c = canvas(W, W), g = c.getContext('2d'), r = rng(12);
-  for (let s = 0; s < 14; s++) {
-    const a = -Math.PI / 2 + (r() - .5) * 2.4, L = 70 + r() * 60, ox = W / 2 + (r() - .5) * 40, oy = W - 10;
-    for (let k = 0; k < 26; k++) {
-      const t = k / 26, px = ox + Math.cos(a) * L * t, py = oy + Math.sin(a) * L * t, w = 18 * (1 - t * .6);
-      g.fillStyle = rgb(mix(46, 74, r()), mix(96, 134, r()), mix(40, 60, r())); g.beginPath();
-      g.ellipse(px, py, w * .5, 7, a + Math.PI / 2 + (r() - .5) * .8, 0, 7); g.fill();
+  const W = 512, c = canvas(W, W), g = c.getContext('2d'), r = rng(12);
+  for (let s = 0; s < 16; s++) {
+    const a = -Math.PI / 2 + (r() - .5) * 2.4, L = 160 + r() * 140, ox = W / 2 + (r() - .5) * 80, oy = W - 16;
+    for (let k = 0; k < 40; k++) {
+      const t = k / 40, px = ox + Math.cos(a) * L * t, py = oy + Math.sin(a) * L * t, w = 40 * (1 - t * .6);
+      g.fillStyle = rgb(mix(40, 76, r()), mix(92, 138, r()), mix(36, 62, r())); g.beginPath(); g.ellipse(px, py, w * .5, 15, a + Math.PI / 2 + (r() - .5) * .8, 0, 7); g.fill();
+      g.fillStyle = 'rgba(20,50,16,.25)'; g.beginPath(); g.ellipse(px + 2, py + 3, w * .4, 9, a + Math.PI / 2, 0, 7); g.fill();
     }
   }
   return finish(c, { repeat: false });
@@ -223,19 +228,18 @@ export function thujaTex() { return cached('thuja', () => {
 
 /** palm frond strip: mid-rib along +X, leaflets droop to both sides. */
 export function frondTex(kind = 'coconut') { return cached('frond:' + kind, () => {
-  const W = 512, H = 128, c = canvas(W, H), g = c.getContext('2d'), r = rng(kind === 'coconut' ? 21 : 33);
-  const n = kind === 'coconut' ? 56 : 70, droop = kind === 'coconut' ? 1.0 : .6;
-  const dark = kind === 'coconut' ? ['#5d9a2b', '#2a5714'] : ['#4a8d2e', '#1f5016'];
-  g.strokeStyle = kind === 'coconut' ? '#a89a52' : '#6d8a38'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W - 6, H / 2); g.stroke();
+  const W = 1024, H = 256, c = canvas(W, H), g = c.getContext('2d'), r = rng(kind === 'coconut' ? 21 : 33);
+  const n = kind === 'coconut' ? 96 : 110;
+  const dark = kind === 'coconut' ? ['#6aa631', '#2b5a14'] : ['#4f9a32', '#1f5016'];
+  g.strokeStyle = kind === 'coconut' ? '#b3a35a' : '#6f8e3a'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W - 10, H / 2); g.stroke();
   for (let i = 0; i < n; i++) {
-    const t = i / n, x = 6 + t * (W - 40), len = (kind === 'coconut' ? 56 : 52) * (Math.sin(Math.PI * Math.pow(t, .75)) * .65 + .35) * (.9 + r() * .2);
+    const t = i / n, x = 10 + t * (W - 80), len = (kind === 'coconut' ? 118 : 108) * (Math.sin(Math.PI * Math.pow(t, .72)) * .62 + .38) * (.9 + r() * .2);
     for (const s of [-1, 1]) {
-      const a = s * (.62 + .1 * droop + r() * .12);
-      g.save(); g.translate(x, H / 2); g.rotate(a - s * .0);
-      // leaflet pointing outward & forward
-      g.rotate(s * -.0);
-      const gr = g.createLinearGradient(0, 0, len, 0); gr.addColorStop(0, dark[0]); gr.addColorStop(1, dark[1]);
-      g.fillStyle = gr; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * .5, s * 3.4 * -1, len, s * 1.3); g.quadraticCurveTo(len * .5, s * 1.1, 0, 0); g.fill();
+      const a = s * (.6 + .1 + r() * .14);
+      g.save(); g.translate(x, H / 2); g.rotate(a);
+      const gr = g.createLinearGradient(0, 0, len, 0); gr.addColorStop(0, dark[0]); gr.addColorStop(.7, shade(dark[0], .78)); gr.addColorStop(1, dark[1]);
+      g.fillStyle = gr; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * .5, s * -5.5, len, s * 1.6); g.quadraticCurveTo(len * .5, s * 1.9, 0, 0); g.fill();
+      g.strokeStyle = 'rgba(214,230,150,.35)'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * .5, s * -1.6, len * .98, s * .4); g.stroke();
       g.restore();
     }
   }
@@ -244,26 +248,27 @@ export function frondTex(kind = 'coconut') { return cached('frond:' + kind, () =
 
 /** banana leaf — one huge leaf along +X with torn edge strips */
 export function bananaLeafTex() { return cached('banana', () => {
-  const W = 512, H = 256, c = canvas(W, H), g = c.getContext('2d'), r = rng(9);
-  for (let i = 0; i < 46; i++) {
-    const t = i / 46, x = t * (W - 12) + 4, w = 12 + r() * 4, half = (H / 2 - 6) * Math.sin(Math.PI * Math.pow(t, .7) * .98 + .05);
+  const W = 1024, H = 512, c = canvas(W, H), g = c.getContext('2d'), r = rng(9);
+  for (let i = 0; i < 70; i++) {
+    const t = i / 70, x = t * (W - 24) + 8, w = 20 + r() * 8, half = (H / 2 - 12) * Math.sin(Math.PI * Math.pow(t, .7) * .98 + .05);
     for (const s of [-1, 1]) {
-      const gr = g.createLinearGradient(x, H / 2, x, H / 2 + s * half); gr.addColorStop(0, '#6fae3a'); gr.addColorStop(1, shade('#3d7a22', .85 + r() * .25));
-      g.fillStyle = gr; g.beginPath(); g.moveTo(x, H / 2); g.lineTo(x + w + 6, H / 2 + s * half * (.82 + r() * .18)); g.lineTo(x + w, H / 2); g.fill();
+      const gr = g.createLinearGradient(x, H / 2, x, H / 2 + s * half); gr.addColorStop(0, '#7bb940'); gr.addColorStop(.6, shade('#4a8a28', .9 + r() * .2)); gr.addColorStop(1, shade('#2f6a1c', .85 + r() * .25));
+      g.fillStyle = gr; g.beginPath(); g.moveTo(x, H / 2); g.lineTo(x + w + 10, H / 2 + s * half * (.8 + r() * .2)); g.lineTo(x + w, H / 2); g.fill();
+      g.strokeStyle = 'rgba(190,220,120,.22)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x + w * .3, H / 2); g.lineTo(x + w + 6, H / 2 + s * half * .75); g.stroke();
     }
   }
-  g.strokeStyle = '#c8d58a'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W - 8, H / 2); g.stroke();
+  g.strokeStyle = '#d3df94'; g.lineWidth = 8; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W - 16, H / 2); g.stroke();
   return finish(c, { repeat: false });
 }); }
 
 /** flower clusters on leaf backing. colour: pink | red | orange | white | magenta | yellow */
 export function flowerTex(color = 'pink') { return cached('flower:' + color, () => {
-  const W = 256, c = canvas(W, W), g = c.getContext('2d'), r = rng(color.length * 13);
+  const W = 512, c = canvas(W, W), g = c.getContext('2d'), r = rng(color.length * 13);
   const pal = { pink: ['#ef6f9a', '#ff9bb8'], red: ['#d83a2e', '#ff6a4a'], orange: ['#ff8a1f', '#ffb347'], white: ['#f3f1e6', '#ffffff'], magenta: ['#c2217a', '#e85aa6'], yellow: ['#f2c21b', '#ffe066'] }[color];
-  for (let i = 0; i < 9; i++) leaf(g, W / 2 + (r() - .5) * 40, W / 2 + (r() - .5) * 40, 70 + r() * 40, 20, r() * 6.28, '#3f7a2a', '#24541a');
-  for (let k = 0; k < 7; k++) {
-    const cx = W / 2 + (r() - .5) * 150, cy = W / 2 + (r() - .5) * 150;
-    for (let i = 0; i < 12; i++) { const a = r() * 6.28, rr = r() * 22; g.fillStyle = pal[r() < .5 ? 0 : 1]; g.beginPath(); g.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, 5 + r() * 4, 0, 7); g.fill(); }
+  for (let i = 0; i < 10; i++) leaf(g, W / 2 + (r() - .5) * 90, W / 2 + (r() - .5) * 90, 150 + r() * 80, 42, r() * 6.28, '#437f2c', '#24541a');
+  for (let k = 0; k < 8; k++) {
+    const cx = W / 2 + (r() - .5) * 300, cy = W / 2 + (r() - .5) * 300;
+    for (let i = 0; i < 16; i++) { const a = r() * 6.28, rr = r() * 44; const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr; g.fillStyle = pal[r() < .5 ? 0 : 1]; g.beginPath(); g.arc(px, py, 9 + r() * 7, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.28)'; g.beginPath(); g.arc(px - 2, py - 3, 3.5, 0, 7); g.fill(); }
   }
   return finish(c, { repeat: false });
 }); }
@@ -286,11 +291,11 @@ export function hedgeTex(tone = 'dark') { return cached('hedge:' + tone, () => {
 
 /** grass tuft for instancing (alpha) */
 export function tuftTex() { return cached('tuft', () => {
-  const W = 128, H = 128, c = canvas(W, H), g = c.getContext('2d'), r = rng(2);
-  for (let i = 0; i < 22; i++) {
-    const x = W / 2 + (r() - .5) * 70, a = (r() - .5) * 1.1, L = 60 + r() * 62, wd = 3 + r() * 3;
-    const gr = g.createLinearGradient(0, H, 0, H - L); gr.addColorStop(0, '#3f6a22'); gr.addColorStop(1, shade('#a8c85a', .8 + r() * .4));
-    g.fillStyle = gr; g.beginPath(); g.moveTo(x - wd, H); g.quadraticCurveTo(x - wd * .3 + a * L * .35, H - L * .6, x + a * L, H - L); g.quadraticCurveTo(x + wd * .3 + a * L * .35, H - L * .55, x + wd, H); g.fill();
+  const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d'), r = rng(2);
+  for (let i = 0; i < 44; i++) {
+    const x = W / 2 + (r() - .5) * 150, a = (r() - .5) * 1.0, L = 110 + r() * 132, wd = 3 + r() * 4;
+    const gr = g.createLinearGradient(0, H, 0, H - L); gr.addColorStop(0, '#355c1e'); gr.addColorStop(.55, shade('#6f9a38', .8 + r() * .35)); gr.addColorStop(1, shade('#b6d062', .75 + r() * .4));
+    g.fillStyle = gr; g.beginPath(); g.moveTo(x - wd, H); g.quadraticCurveTo(x - wd * .3 + a * L * .4, H - L * .55, x + a * L, H - L); g.quadraticCurveTo(x + wd * .3 + a * L * .4, H - L * .5, x + wd, H); g.fill();
   }
   return finish(c, { repeat: false });
 }); }

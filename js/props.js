@@ -222,12 +222,21 @@ export const PROPS = {
     const p = buildPlant({ t: 'flower_bed', seed: 4, color: 'orange' }); p.scale.set(w / 2.5, .6, .22); p.position.y = .42; g.add(p); return g;
   },
   raised_bed(it) {
-    const g = new THREE.Group(), w = it.w ?? 6, d = it.d ?? 3, rnd = rng((it.seed || 1) + 11), st = M(0xffffff, .95, 0, { map: TX.photoTex('paver'), color: 0x5f5d58 });
-    const soil = mesh(new THREE.BoxGeometry(w, .3, d), M(0xffffff, 1, 0, { map: TX.soil() })); soil.position.y = .15; g.add(soil); soil.material = soil.material.clone(); soil.material.map = TX.soil(); soil.material.map.repeat.set(w / 1.5, d / 1.5);
-    const gb = new GeoBuilder(); const stone = new THREE.DodecahedronGeometry(.2, 0);
-    const edge = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.round(L / .3)); for (let i = 0; i < n; i++) { const t = (i + .5) / n, m = new THREE.Matrix4(); m.compose(v3(ax + (bx - ax) * t, .17 + rnd() * .04, az + (bz - az) * t), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 3, rnd() * 3, rnd() * 3)), v3(1.05 + rnd() * .5, .9 + rnd() * .35, 1 + rnd() * .3)); gb.merge(stone, m); } };
-    edge(-w / 2, -d / 2, w / 2, -d / 2); edge(w / 2, -d / 2, w / 2, d / 2); edge(w / 2, d / 2, -w / 2, d / 2); edge(-w / 2, d / 2, -w / 2, -d / 2);
-    const sm = mesh(gb.build(), st); g.add(sm); return g;
+    // stone-edged raised bed: two courses of dark, chunky volcanic stones around a mounded soil bed (as in the photos)
+    const g = new THREE.Group(), w = it.w ?? 6, d = it.d ?? 3, rnd = rng((it.seed || 1) + 11);
+    const st = M(0xffffff, .96, 0, { map: TX.photoTex('paver', { flat: true }), color: 0x4a4843, bumpMap: TX.photoTex('paver', { flat: true }), bumpScale: 3 });
+    const soilTex = TX.soil().clone(); soilTex.repeat.set(w / 1.4, d / 1.4); soilTex.needsUpdate = true;
+    const soil = mesh(new THREE.BoxGeometry(w - .25, .44, d - .25), M(0xffffff, 1, 0, { map: soilTex })); soil.position.y = .22; g.add(soil);
+    const mound = mesh(new THREE.BoxGeometry(w - .5, .08, d - .5), M(0xffffff, 1, 0, { map: soilTex })); mound.position.y = .47; g.add(mound);
+    const gb = new GeoBuilder(), stone = new THREE.DodecahedronGeometry(.25, 1), P = stone.attributes.position;
+    for (let i = 0; i < P.count; i++) { const k = 1 + (TX.pnoise(P.getX(i) * 7 + 3, P.getZ(i) * 7 + P.getY(i) * 5, 64, 64, 8) - .5) * .35; P.setXYZ(i, P.getX(i) * k, P.getY(i) * k, P.getZ(i) * k); }
+    stone.computeVertexNormals();
+    const course = (y, off) => {
+      const edge = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.round(L / .36)); for (let i = 0; i < n; i++) { const t = (i + .5 + off) / n, m = new THREE.Matrix4(); m.compose(v3(ax + (bx - ax) * Math.min(1, t), y + rnd() * .05, az + (bz - az) * Math.min(1, t) + (rnd() - .5) * .06), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 3, rnd() * 6, rnd() * 3)), v3(1.15 + rnd() * .6, .8 + rnd() * .35, 1.05 + rnd() * .35)); gb.merge(stone, m); } };
+      edge(-w / 2, -d / 2, w / 2, -d / 2); edge(w / 2, -d / 2, w / 2, d / 2); edge(w / 2, d / 2, -w / 2, d / 2); edge(-w / 2, d / 2, -w / 2, -d / 2);
+    };
+    course(.2, 0); course(.42, .5);
+    g.add(mesh(gb.build(), st)); return g;
   },
   stepping_stones(it) {
     const g = new THREE.Group(), n = it.n ?? 6, rnd = rng((it.seed || 3)), st = M(0xffffff, .95, 0, { map: TX.photoTex('paver'), color: 0xc2beb2 });
@@ -256,7 +265,7 @@ export const PROPS = {
     const rnd = rng(8), gL = new GeoBuilder(), gF = new GeoBuilder();
     for (let i = 0; i < 70; i++) { const t = rnd(), a = t * Math.PI, side = rnd() < .5; const base = v3(Math.cos(a) * .75, 2.3 + Math.sin(a) * .75, 0); const c = base.clone().add(v3((rnd() - .5) * .25, (rnd() - .5) * .25, (rnd() - .5) * .25)); const n = v3(rnd() - .5, rnd() - .5, rnd() - .5).normalize(); const right = n.clone().cross(v3(0, 1, .2)).normalize(), up = right.clone().cross(n); (rnd() < .55 ? gF : gL).card(c, right.multiplyScalar(.2), up.multiplyScalar(.2), n, [1, 1, 1]); }
     for (const x of [-.75, .75]) for (let i = 0; i < 40; i++) { const c = v3(x + (rnd() - .5) * .35, rnd() * 2.3, (rnd() - .5) * .3); const n = v3(rnd() - .5, rnd() - .5, rnd() - .5).normalize(); const right = n.clone().cross(v3(0, 1, .2)).normalize(), up = right.clone().cross(n); (rnd() < .4 ? gF : gL).card(c, right.multiplyScalar(.22), up.multiplyScalar(.22), n, [1, 1, 1]); }
-    const lm = new THREE.MeshStandardMaterial({ map: TX.leafTex('plain'), alphaTest: .5, side: THREE.DoubleSide, vertexColors: true, roughness: .8 }), fm = new THREE.MeshStandardMaterial({ map: TX.flowerTex('magenta'), alphaTest: .5, side: THREE.DoubleSide, vertexColors: true, roughness: .8 });
+    const lm = new THREE.MeshStandardMaterial({ map: TX.leafTex('plain'), alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: .8 }), fm = new THREE.MeshStandardMaterial({ map: TX.flowerTex('magenta'), alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: .8 });
     g.add(mesh(gL.build(), lm), mesh(gF.build(), fm)); return g;
   },
   deck(it) {

@@ -37,6 +37,7 @@ export class Tools {
     if (t !== 'place') this._endGhost();
     if (this.tool === 'poly' && t !== 'poly') this._clearPoly();
     if (this.tool === 'calibrate' && t !== 'calibrate') this.app.showHandles?.(false);
+    if (t === 'place' || t === 'paint' || t === 'poly') this.app.ensureEdit?.();
     this.tool = t; if (t !== 'select') this.select(null);
     const o = this.world.orbit, B = THREE.MOUSE, T = THREE.TOUCH;
     if (t === 'select' || t === 'measure' || t === 'calibrate') { o.mouseButtons = { LEFT: B.ROTATE, MIDDLE: B.DOLLY, RIGHT: B.PAN }; o.touches = { ONE: T.ROTATE, TWO: T.DOLLY_PAN }; }
@@ -83,8 +84,9 @@ export class Tools {
     if (e.button !== 0) return;
     const gp = this.groundPoint(e);
     if (this.tool === 'select') {
+      if (!this.app.editMode) return;                       // view-only: clicks and drags only orbit the camera
       this._ndc(e); const h = this.d.pick(this.ray);
-      if (h) { const id = h.object.userData.itemId, it = this.d.get(id); this.select(id); this.world.orbit.enabled = false; const p = gp || new THREE.Vector3(it.x, 0, it.z); this.drag = { id, dx: it.x - p.x, dz: it.z - p.z, moved: false }; this.canvas.setPointerCapture?.(e.pointerId); }
+      if (h) { const id = h.object.userData.itemId, it = this.d.get(id); this.select(id); this.world.orbit.enabled = false; const p = gp || new THREE.Vector3(it.x, 0, it.z); this.drag = { id, dx: it.x - p.x, dz: it.z - p.z, moved: false, sx: e.clientX, sy: e.clientY }; this.canvas.setPointerCapture?.(e.pointerId); }
       this._maybeHandle(e, gp);
     } else if (this.tool === 'place' && gp) {
       this.placeAt(gp);
@@ -103,6 +105,7 @@ export class Tools {
     const need = this.drag || this.stroke || this.tool === 'place' || this.tool === 'paint' || this.tool === 'poly' || this.tool === 'measure' || this.handleDrag;
     if (!need) return; if (e.target !== this.canvas && !this.drag && !this.stroke && !this.handleDrag) return;
     const gp = this.groundPoint(e); this.cursor = gp;
+    if (this.drag && !this.drag.moved && Math.hypot(e.clientX - this.drag.sx, e.clientY - this.drag.sy) < 7) return;   // a click is not a drag
     if (this.drag && gp) { const it = this.d.get(this.drag.id); const nx = this.snapv(gp.x + this.drag.dx), nz = this.snapv(gp.z + this.drag.dz); if (Math.hypot(nx - it.x, nz - it.z) > .005) { this.drag.moved = true; it.x = nx; it.z = nz; this.d.applyTransform(it.id); this._updateRing(); this.app.onSelect?.(it, true); } }
     if (this.handleDrag && gp) { this.app.moveHandle(this.handleDrag.i, gp.x, gp.z); }
     if (this.stroke && gp) {

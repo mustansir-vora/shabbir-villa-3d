@@ -158,3 +158,24 @@ body.walking #walkhint{display:block}body.walking #toolbar,body.walking #inspect
   #compass{top:8px;right:8px;width:38px;height:38px}
 }
 @media (max-width: 560px){ #shareBtn{display:none} #beforeBtn{font-size:12px} #helpBtn{display:none} }
+
+/* ── edit lock / walkthrough additions ── */
+.editnote{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#2b2412;border:1px solid #6b5420;color:#ffe3a1;border-radius:11px;padding:9px 11px;margin:0 0 12px;font-size:12.5px}
+body.editing .editnote{display:none}
+#catalog,#surfaces{transition:opacity .2s}
+body:not(.editing) #catalog,body:not(.editing) #surfaces,body:not(.editing) #search,body:not(.editing) #cats{opacity:.55}
+#editBtn.on{background:#27401a;border-color:#4f8f2c;color:#c9f09a}
+.btn.big{padding:12px 14px;font-size:14.5px}
+.hrow{display:flex;gap:10px;margin-top:8px}.hrow label{flex:1;margin:0}
+#tourbar{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:#0b1214ec;border:1px solid var(--line);border-radius:16px;padding:8px 12px;width:min(560px,92%);backdrop-filter:blur(10px);box-shadow:var(--shadow);z-index:5}
+#tourbar .tmid{flex:1;min-width:0}#tourCap{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
+.tprog{height:4px;border-radius:4px;background:#26323a;overflow:hidden}.tprog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5fae2e,#b9ee7b)}
+#hud{position:absolute;left:14px;top:14px;background:#0e1416cc;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12.5px;color:var(--mute);z-index:3}
+body:not(.walking) #hud{display:none}
+body.walking #toolbar{display:none}
+body.touring #walkhint{display:none}
+@media (max-width:860px){ #tourbar{bottom:66px} body.sheet-closed #tourbar{bottom:66px} }
+
+/* keep top-bar labels on one line */
+.pill,.seg button,.bt b,.bt span,#editBtn{white-space:nowrap}
+#top{gap:8px}

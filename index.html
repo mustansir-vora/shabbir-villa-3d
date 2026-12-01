@@ -31,7 +31,8 @@
     </div>
     <div class="seg" id="viewseg" role="tablist" aria-label="Camera mode">
       <button data-view="orbit" class="on" title="Orbit around the property">Orbit</button>
-      <button data-view="walk" title="Walk through at eye height (W A S D)">Walk</button>
+      <button data-view="walk" title="Free walk at eye height (W A S D)">Walk</button>
+      <button data-view="tour" title="Guided walkthrough of the whole property">Tour</button>
       <button data-view="top" title="Top-down plan">Plan</button>
     </div>
     <select id="vpsel" title="Jump to a viewpoint"></select>
@@ -40,6 +41,7 @@
       <button id="undoBtn" class="ib" title="Undo (Ctrl+Z)" disabled>↶</button>
       <button id="redoBtn" class="ib" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
     </div>
+    <button id="editBtn" class="pill" title="Off: view only, nothing can be moved. On: add, move and paint.">✏ Edit</button>
     <button id="beforeBtn" class="pill" title="Hold to see the garden as it is today">Before / After</button>
     <button id="shareBtn" class="pill primary">Share</button>
     <button id="helpBtn" class="ib" title="Help">?</button>
@@ -47,7 +49,8 @@
 
   <aside id="side">
     <nav id="rail">
-      <button data-tab="add" class="on" title="Add plants & objects"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>Add</span></button>
+      <button data-tab="walk" class="on" title="Walkthrough"><svg viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="2"/><path d="M12 8l-3 4 2 3-1 6M12 8l3 3 3 1M11 15l3 2 1 4M9 12l-3 1"/></svg><span>Walk</span></button>
+      <button data-tab="add" title="Add plants & objects"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg><span>Add</span></button>
       <button data-tab="ground" title="Paint lawn, paths, paving"><svg viewBox="0 0 24 24"><path d="M4 18c3-6 5-6 8-3s5 2 8-4M4 21h16"/></svg><span>Ground</span></button>
       <button data-tab="env" title="Sun, shadows, layers"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>Sun</span></button>
       <button data-tab="designs" title="Save, share, compare"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg><span>Designs</span></button>
@@ -57,7 +60,31 @@
       <button id="collapse" title="Hide panel">‹</button>
 
       <!-- ADD -->
-      <section data-panel="add" class="on">
+      <!-- WALK -->
+      <section data-panel="walk" class="on">
+        <h2>Walkthrough</h2>
+        <div class="stack">
+          <button id="tourStart" class="btn primary big">▶ Guided tour of the property</button>
+          <button id="walkStart" class="btn big">🚶 Free walk (you steer)</button>
+          <button id="walkGate" class="btn">Back to the gate</button>
+        </div>
+        <div class="card">
+          <b>Your height</b>
+          <div class="hrow"><label>ft <input id="hFt" type="number" min="3" max="7" step="1" value="5"></label><label>in <input id="hIn" type="number" min="0" max="11" step="1" value="10"></label></div>
+          <p class="hint" id="eyeInfo">Eyes at 5′ 5½″ (1.66 m). The camera is placed at your eye height so proportions and perspective look real.</p>
+          <label>Walking pace <output id="paceO">Relaxed</output><input id="pace" type="range" min="0.6" max="1.6" step="0.1" value="1"></label>
+          <label>Field of view <output id="fovO">62°</output><input id="fov" type="range" min="45" max="85" step="1" value="62"></label>
+          <label class="chk"><input type="checkbox" id="bobOn" checked> Natural head-bob when walking</label>
+        </div>
+        <div class="card">
+          <b>Controls</b>
+          <p class="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to move · drag to look around · <kbd>Shift</kbd> to hurry · <kbd>Esc</kbd> to leave. On a phone use the on-screen stick and drag to look.</p>
+          <p class="hint">During the guided tour, press any movement key or drag to take over from that spot.</p>
+        </div>
+      </section>
+
+      <section data-panel="add">
+        <div class="editnote"><b>View-only mode</b> — nothing can be moved by accident. <button class="mini" data-act="edit-on">Turn on Edit mode</button></div>
         <h2>Add to garden</h2>
         <input id="search" type="search" placeholder="Search plants, structures…" autocomplete="off">
         <div id="cats" class="chips"></div>
@@ -74,6 +101,7 @@
 
       <!-- GROUND -->
       <section data-panel="ground">
+        <div class="editnote"><b>View-only mode</b> — turn on Edit mode to paint. <button class="mini" data-act="edit-on">Turn on Edit mode</button></div>
         <h2>Paint the ground</h2>
         <div id="surfaces" class="surfaces"></div>
         <div class="seg small" id="paintmode"><button data-pm="brush" class="on">Brush</button><button data-pm="area">Fill area</button></div>
@@ -100,13 +128,12 @@
         <label class="chk"><input type="checkbox" id="lyGate" checked> Main gate open</label>
         <label class="chk"><input type="checkbox" id="lyPlants" checked> Trees, palms &amp; shrubs <small style="color:var(--mute)">(untick to see the bare ground)</small></label>
         <label class="chk"><input type="checkbox" id="lyExisting" checked> Existing items (as photographed)</label>
-        <label class="chk"><input type="checkbox" id="lySurround" checked> Neighbouring buildings &amp; trees</label>
         <label class="chk"><input type="checkbox" id="lyDims"> Boundary dimensions</label>
         <label class="chk"><input type="checkbox" id="lyShadow" checked> Shadows</label>
         <label class="chk"><input type="checkbox" id="lyRoof" checked> Fog / haze</label>
         <h2>Display</h2>
         <div class="seg small" id="units"><button data-u="m" class="on">Metres</button><button data-u="ft">Feet</button></div>
-        <div class="seg small" id="quality"><button data-q="low">Light</button><button data-q="med" class="on">Balanced</button><button data-q="high">Best</button></div>
+        <div class="seg small" id="quality"><button data-q="auto" class="on" title="Sharpest picture your screen and graphics card can keep smooth">Auto</button><button data-q="low">Light</button><button data-q="med">Balanced</button><button data-q="high">Best</button></div>
       </section>
 
       <!-- DESIGNS -->
@@ -173,8 +200,14 @@
       <button data-tool="measure" title="Measure distances (M)">📏 Measure</button>
       <span id="toolhint"></span>
     </div>
+    <div id="tourbar" class="hidden">
+      <button id="tourPlay" class="ib" title="Pause / resume">❚❚</button>
+      <div class="tmid"><div id="tourCap">—</div><div class="tprog"><i id="tourProg"></i></div></div>
+      <button id="tourStop" class="ib" title="Stop the tour and look around">✕</button>
+    </div>
+    <div id="hud" class="hidden">5′ 10″ walkthrough</div>
     <div id="joystick"><i></i></div>
-    <div id="walkhint">Walk mode — <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · drag to look · <kbd>Shift</kbd> run · <kbd>Esc</kbd> exit</div>
+    <div id="walkhint">Walking — <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · drag to look · <kbd>Shift</kbd> hurry · <kbd>Esc</kbd> leave</div>
     <button id="mobileToggle" title="Panels">☰</button>
   </main>
 </div>

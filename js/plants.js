@@ -7,7 +7,7 @@ const D2R = Math.PI / 180;
 const cacheM = new Map();
 function foliageMat(tex, { rough = .78, alpha = .5, emissive = 0 } = {}) {
   const k = tex.uuid + rough + alpha;
-  if (!cacheM.has(k)) cacheM.set(k, new THREE.MeshStandardMaterial({ map: tex, alphaTest: alpha, side: THREE.DoubleSide, vertexColors: true, roughness: rough, metalness: 0 }));
+  if (!cacheM.has(k)) cacheM.set(k, new THREE.MeshStandardMaterial({ map: tex, alphaTest: alpha, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: rough, metalness: 0 }));
   return cacheM.get(k);
 }
 function barkMat(kind, tintHex) {
@@ -43,13 +43,13 @@ function branchTree(o, rnd, leafTex, { bark = 'rough', barkTint, leafAlpha = .5,
   // trunk
   const N = 7, tp = [], tr = [];
   for (let i = 0; i < N; i++) { const t = i / (N - 1); tp.push(v3(Math.sin(t * 3 + o.seed) * trunkSway * t + (o.lean ?? 0) * t * t * h, h * t, Math.cos(t * 2.4 + o.seed) * trunkSway * t)); tr.push(r0 * (1 - .42 * t) * (i === 0 ? 1.25 : 1)); }
-  addTube(gBark, tp, tr, 8, .45);
+  addTube(gBark, tp, tr, 12, .45);
   const top = tp[N - 1];
   const tips = [];
   const branch = (start, dir, L, r, depth) => {
     const pts = [], rad = []; const p = start.clone(), d = dir.clone();
     for (let i = 0; i <= 4; i++) { pts.push(p.clone()); rad.push(Math.max(.015, r * (1 - i / 5 * .7))); d.y -= droop * .12 + (i > 2 ? droop * .1 : 0); d.x += sway(rnd, .09); d.z += sway(rnd, .09); d.normalize(); p.addScaledVector(d, L / 4); }
-    addTube(gBark, pts, rad, 5, .6);
+    addTube(gBark, pts, rad, 7, .6);
     const end = pts[pts.length - 1];
     if (depth < levels) {
       const kids = depth === 1 ? 3 : 2;
@@ -131,12 +131,12 @@ export const PLANTS = {
     const H = 10.5 + rnd() * 2.5, lean = (it.lean ?? 8) * D2R, az = (it.leanAz ?? 0) * D2R, gB = new GeoBuilder(), gF = new GeoBuilder();
     const N = 11, pts = [], rad = [];
     for (let i = 0; i < N; i++) { const t = i / (N - 1), off = Math.sin(lean) * H * Math.pow(t, 1.45); pts.push(v3(Math.cos(az) * off, H * t * Math.cos(lean * .6), Math.sin(az) * off)); rad.push((.2 - .09 * t) * (i === 0 ? 1.3 : 1) + (i === 1 ? .02 : 0)); }
-    addTube(gB, pts, rad, 8, .42);
+    addTube(gB, pts, rad, 14, .42);
     const top = pts[N - 1];
     const nf = 26, ph = (az + Math.PI) * 0 ;
     for (let i = 0; i < nf; i++) {
       const a = i * 2.39996 + rnd() * .2, t = i / nf, pitch = (74 - 80 * Math.pow(t, .9)) * D2R + (rnd() - .5) * .12;
-      addFrond(gF, { origin: top.clone().add(v3(0, .1 * t, 0)), dirH: v3(Math.cos(a), 0, Math.sin(a)), pitch0: pitch, bend: (.5 + t * .95) , length: 3.5 + rnd() * 1.1 + (1 - t) * .5, width: 1.25, vAngle: .6 + t * .3, segs: 9, tint: [.9 + rnd() * .22, .95 + rnd() * .12, .85 + rnd() * .1], rand: rnd, sagFn: (u) => .55 + .45 * Math.sin(Math.min(1, u * 1.15) * Math.PI * .98 + .1) });
+      addFrond(gF, { origin: top.clone().add(v3(0, .1 * t, 0)), dirH: v3(Math.cos(a), 0, Math.sin(a)), pitch0: pitch, bend: (.5 + t * .95) , length: 3.5 + rnd() * 1.1 + (1 - t) * .5, width: 1.25, vAngle: .6 + t * .3, segs: 13, tint: [.9 + rnd() * .22, .95 + rnd() * .12, .85 + rnd() * .1], rand: rnd, sagFn: (u) => .55 + .45 * Math.sin(Math.min(1, u * 1.15) * Math.PI * .98 + .1) });
     }
     const g = new THREE.Group(); g.add(mesh(gB, barkMat('coconut')), mesh(gF, foliageMat(TX.frondTex('coconut'), { alpha: .42 })));
     for (let k = 0; k < 7; k++) { const a = k * .9 + rnd(), s = new THREE.Mesh(new THREE.SphereGeometry(.14, 8, 6), plain(0x6f8a3e)); s.position.copy(top).add(v3(Math.cos(a) * .3, -.25 - rnd() * .15, Math.sin(a) * .3)); s.castShadow = true; g.add(s); }
@@ -147,7 +147,7 @@ export const PLANTS = {
     addTube(gB, [v3(0, 0, 0), v3(.03, H * .5, 0), v3(0, H, .03)], [.3, .21, .17], 10, .4);
     const g = new THREE.Group(), top = v3(0, H, 0);
     const gT = new GeoBuilder(); addTube(gT, [v3(0, H - .1, 0), v3(0, H + 1.2, 0)], [.15, .12], 8, 1);
-    for (let i = 0; i < 18; i++) { const a = i * 2.39996, t = i / 18; addFrond(gF, { origin: top.clone().add(v3(0, 1, 0)), dirH: v3(Math.cos(a), 0, Math.sin(a)), pitch0: (60 - 55 * t) * D2R, bend: .6 + t * .9, length: 3.6, width: 1.2, vAngle: .45, segs: 9, tint: [.95, 1, .9], sagFn: (u) => .6 + .4 * Math.sin(u * 3) }); }
+    for (let i = 0; i < 18; i++) { const a = i * 2.39996, t = i / 18; addFrond(gF, { origin: top.clone().add(v3(0, 1, 0)), dirH: v3(Math.cos(a), 0, Math.sin(a)), pitch0: (60 - 55 * t) * D2R, bend: .6 + t * .9, length: 3.6, width: 1.2, vAngle: .45, segs: 12, tint: [.95, 1, .9], sagFn: (u) => .6 + .4 * Math.sin(u * 3) }); }
     g.add(mesh(gB, barkMat('smooth')), mesh(gT, plain(0x6d8c3a)), mesh(gF, foliageMat(TX.frondTex('coconut'), { alpha: .42 }))); return g;
   },
   areca(it, rnd) {
@@ -167,7 +167,7 @@ export const PLANTS = {
       const ox = (rnd() - .5) * 1.0, oz = (rnd() - .5) * 1.0, H = 2.4 + rnd() * 1.1;
       addTube(gB, [v3(ox, 0, oz), v3(ox + .05, H * .5, oz), v3(ox, H, oz)], [.17, .14, .11], 8, .8);
       const nl = 7 + Math.floor(rnd() * 2);
-      for (let l = 0; l < nl; l++) { const a = l * 2.4 + rnd() * .4; addFrond(gF, { origin: v3(ox, H, oz), dirH: v3(Math.cos(a), 0, Math.sin(a)), pitch0: (56 - l * 4 + rnd() * 10) * D2R, bend: .8 + rnd() * .5, length: 2.0 + rnd() * .6, width: .55, vAngle: .22, segs: 8, tint: [.9 + rnd() * .2, .95 + rnd() * .15, .8], sagFn: (u) => .35 + .65 * Math.sin(Math.min(1, u * 1.1) * Math.PI * .95 + .08) }); }
+      for (let l = 0; l < nl; l++) { const a = l * 2.4 + rnd() * .4; addFrond(gF, { origin: v3(ox, H, oz), dirH: v3(Math.cos(a), 0, Math.sin(a)), pitch0: (56 - l * 4 + rnd() * 10) * D2R, bend: .8 + rnd() * .5, length: 2.0 + rnd() * .6, width: .55, vAngle: .22, segs: 12, tint: [.9 + rnd() * .2, .95 + rnd() * .15, .8], sagFn: (u) => .35 + .65 * Math.sin(Math.min(1, u * 1.1) * Math.PI * .95 + .08) }); }
     }
     const g = new THREE.Group(); g.add(mesh(gB, barkMat('banana')), mesh(gF, foliageMat(TX.bananaLeafTex(), { alpha: .4, rough: .6 }))); return g;
   },

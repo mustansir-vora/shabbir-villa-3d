@@ -25,7 +25,7 @@ export class World {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.62; r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.95; r.outputColorSpace = THREE.SRGBColorSpace;
     TEX.aniso = Math.min(8, r.capabilities.getMaxAnisotropy());
 
     this.scene = new THREE.Scene();
@@ -41,9 +41,9 @@ export class World {
 
     // lights
     this.sun = new THREE.DirectionalLight(0xfff1dc, 3.2); this.sun.castShadow = true;
-    const sc = this.sun.shadow.camera; sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 220;
-    this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.bias = -0.00025; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 2.2;
-    this.sun.target.position.set(-4, 0, -3);
+    const sc = this.sun.shadow.camera; sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 1; sc.far = 220;
+    this.sun.shadow.mapSize.set(4096, 4096); this.sun.shadow.bias = -0.00025; this.sun.shadow.normalBias = 0.05; this.sun.shadow.radius = 3.0; this.sun.shadow.blurSamples = 16;
+    this.sun.target.position.set(0, 0, -3);
     this.scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbfd8ff, 0x6a5a3c, 0.55); this.scene.add(this.hemi);
     this.scene.fog = new THREE.Fog(0xc9d8e6, 90, 420);
@@ -57,7 +57,7 @@ export class World {
     this.frameCbs = []; this.clock = new THREE.Clock();
     this.resize(); window.addEventListener('resize', () => this.resize());
     this._envDirty = true; this._envT = 0;
-    this.date = new Date(2026, 11, 1); this.hour = 15.5;
+    this.date = new Date(2026, 11, 1); this.hour = 10.4;
     this.setSun(this.date, this.hour);
   }
   resize() {
@@ -77,7 +77,7 @@ export class World {
     this.sky.material.uniforms.sunPosition.value.copy(s.dir); this.skyEnv.material.uniforms.sunPosition.value.copy(s.dir);
     const dusk = THREE.MathUtils.smoothstep(el, -.12, .1);
     this.scene.fog.color.setRGB(.74 * dusk + .02, .84 * dusk + .03, .92 * dusk + .06).lerp(new THREE.Color(1, .8, .6), warm * .25 * dusk);
-    this.renderer.toneMappingExposure = .55 + .1 * dusk;
+    this.renderer.toneMappingExposure = .5 + .45 * dusk;
     this._envDirty = true;
     this.shadowFrame = 0;
   }

@@ -3,11 +3,11 @@ import { World } from './world.js';
 import { Ground } from './ground.js';
 import { Designer } from './designer.js';
 import { Tools, fmtLen } from './tools.js';
-import { Walk } from './walk.js';
-import { buildVilla } from './house.js';
-import { buildBoundary, buildSurroundings } from './site.js';
-import { SITE, GROUND, VIEWPOINTS } from './data.js';
-import { CATALOG, CATEGORIES, defaultParams } from './catalog.js';
+import { Walk, Tour, eyeFromHeight } from './walk.js';
+import { buildVilla, villaFootprints, villaAO } from './house.js';
+import { buildBoundary } from './site.js';
+import { SITE, GROUND, VIEWPOINTS, H, TOUR, HOUSE } from './data.js';
+import { CATALOG, CATEGORIES, defaultParams, CANOPY, TRUNK } from './catalog.js';
 import * as Store from './storage.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -18,7 +18,7 @@ const pad = n => String(n).padStart(2, '0');
 const fmtHour = h => `${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60) % 60)}`;
 
 class App {
-  constructor() { this.walking = false; this.before = false; this.units = 'm'; this.labels = []; this.handles = null; this.tween = null; this.hour = 15.5; this.date = '2026-12-01'; this.night = false; this.gateOpen = true; }
+  constructor() { this.walking = false; this.before = false; this.units = 'm'; this.labels = []; this.handles = null; this.tween = null; this.hour = 10.4; this.date = '2026-12-01'; this.night = false; this.gateOpen = true; this.editMode = false; }
 
   async init() {
     const bar = $('#loadbar'), msg = $('#loadmsg'); window.__t = []; const t0 = performance.now(); const step = async (t, p) => { window.__t.push([t, Math.round(performance.now() - t0)]); msg.textContent = t; bar.style.width = p + '%'; await nextFrame(); };
@@ -31,15 +31,17 @@ class App {
     this.villa = buildVilla(); world.scene.add(this.villa); this.placeVilla();
     await step('Raising boundary walls and gate…', 40);
     this.rebuildSite(true);
-    await step('Planting the neighbourhood…', 54);
-    this.surround = buildSurroundings(); world.scene.add(this.surround);
     await step('Planting the garden…', 70);
     await this.loadInitialState();
     await step('Finishing touches…', 92);
     this.tools = new Tools(this);
     this.walk = new Walk(world, this.colliders);
+    this.tour = new Tour(this.walk, TOUR);
+    this.tour.onCaption = c => { $('#tourCap').textContent = c; }; this.tour.onProgress = u => { $('#tourProg').style.width = (u * 100).toFixed(1) + '%'; };
+    this.tour.onEnd = tookOver => this.tourEnded(tookOver);
     this.bindUI();
-    this.designer.on(k => { if (k === 'history') this.syncHistoryButtons(); if (k === 'items' || k === 'ground') this.queueAutosave(); });
+    this.designer.on(k => { if (k === 'history') this.syncHistoryButtons(); if (k === 'items' || k === 'ground') this.queueAutosave(); if (k === 'items') this.queueAO(); });
+    this.rebuildAO();
     world.onFrame(dt => this.frame(dt));
     this.goTo(VIEWPOINTS[0], true);
     world.start();
@@ -74,22 +76,53 @@ class App {
     if (this.boundary) { this.world.scene.remove(this.boundary.group); this.boundary.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
     this.boundary = buildBoundary(SITE); this.world.scene.add(this.boundary.group); this.boundary.setGateOpen?.(this.gateOpen);
     if (this.night) this.designer.setNight(true);
-    this.updateColliders(); this.buildDimLabels(); if (!first) { this.designer?._tufts(); this.refreshEdgeInputs?.(); }
+    this.ground?.updatePlot(); this.updateColliders(); this.buildDimLabels(); this.queueAO(); if (!first) { this.designer?._tufts(); this.refreshEdgeInputs?.(); }
   }
   updateColliders() {
-    const h = SITE.house, p = (Math.PI / 180) * h.rotDeg, c = Math.cos(p), s = Math.sin(p), lx = -3.675, lz = 12.65;
-    const wx = h.x + lx * c + lz * s, wz = h.z - lx * s + lz * c;
     const segs = this.boundary ? this.boundary.colliders.concat(!this.gateOpen && this.boundary.gate ? [this.boundary.gate.seg] : []) : [];
-    this.colliders = { segs, rects: [{ cx: wx, cz: wz, hx: 5.4, hz: 7.2, rot: p }], thick: .12 };
+    for (const poly of villaFootprints()) {                               // house walls + carport columns, house-local → world
+      const pts = poly.map(p => H(p[0], p[1]));
+      for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; segs.push([a[0], a[1], b[0], b[1]]); }
+    }
+    this.colliders = { segs, rects: this.itemRects || [], thick: .1 };
     if (this.walk) this.walk.colliders = this.colliders;
+  }
+  /** soft contact shadows + canopy shade painted into the ground */
+  queueAO() { clearTimeout(this._ao); this._ao = setTimeout(() => this.rebuildAO(), 350); }
+  rebuildAO() {
+    if (!this.ground || !this.boundary) return;
+    const shapes = { polys: [], lines: [], discs: [] };
+    for (const sh of villaAO()) shapes.polys.push({ a: sh.a, pts: sh.pts.map(p => H(p[0], p[1])) });
+    for (const sg of this.boundary.colliders) shapes.lines.push({ a: [sg[0], sg[1]], b: [sg[2], sg[3]], w: 0.9, al: 0.42 });
+    const rects = [];
+    for (const [id, it] of this.designer.items) {
+      const r = CANOPY[it.t]; if (r) shapes.discs.push({ x: it.x, z: it.z, r: r * (it.s || 1) * 1.05, a: Math.min(0.42, 0.14 + r * 0.045) });
+      const node = this.designer.nodes.get(id), c = CATALOG[it.t];
+      if (!node || !c) continue;
+      if (c.plant) { /* trunks handled below */ }
+      else if (!['bicycle', 'motorbike', 'pot_plants', 'stepping_stones', 'garden_lamp', 'fence_panel'].includes(it.t)) {
+        const sz = node.box.getSize(new THREE.Vector3()), ct = node.box.getCenter(new THREE.Vector3()), a = (it.r || 0) * D2R, s = it.s || 1;
+        shapes.polys.push({ a: 0.5, pts: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(q => { const lx = ct.x + q[0] * sz.x / 2, lz = ct.z + q[1] * sz.z / 2; return [it.x + (lx * Math.cos(a) + lz * Math.sin(a)) * s, it.z + (-lx * Math.sin(a) + lz * Math.cos(a)) * s]; }) });
+        rects.push({ cx: it.x + (ct.x * Math.cos(a) + ct.z * Math.sin(a)) * s, cz: it.z + (-ct.x * Math.sin(a) + ct.z * Math.cos(a)) * s, hx: sz.x / 2 * s * 0.92, hz: sz.z / 2 * s * 0.92, rot: a, h: sz.y * s });
+      }
+      if (TRUNK[it.t] != null) { const rr = TRUNK[it.t] * (it.s || 1); rects.push({ cx: it.x, cz: it.z, hx: rr, hz: rr, rot: 0, h: 99 }); shapes.discs.push({ x: it.x, z: it.z, r: rr * 3.2 + .6, a: 0.3 }); }
+    }
+    this.ground.buildAO(shapes); this.itemRects = rects.filter(r => r.h > 0.45); this.updateColliders();
   }
   buildDimLabels() {
     this.labels.forEach(l => l.el.remove()); this.labels = []; const layer = $('#labels');
-    SITE.plot.forEach((A, i) => { const B = SITE.plot[(i + 1) % SITE.plot.length]; const el = document.createElement('div'); el.className = 'dlabel'; layer.appendChild(el); this.labels.push({ i, el, p: new THREE.Vector3((A[0] + B[0]) / 2, 1.2, (A[1] + B[1]) / 2), len: Math.hypot(B[0] - A[0], B[1] - A[1]) }); });
+    const add = (get, text) => { const el = document.createElement('div'); el.className = 'dlabel'; layer.appendChild(el); this.labels.push({ el, get, text }); };
+    SITE.plot.forEach((A, i) => add(() => { const B = SITE.plot[(i + 1) % SITE.plot.length]; return [new THREE.Vector3((A[0] + B[0]) / 2, 1.4, (A[1] + B[1]) / 2), Math.hypot(B[0] - A[0], B[1] - A[1])]; }));
+    const hl = (X, Z, len, y = 1.2, text) => add(() => { const p = H(X, Z); return [new THREE.Vector3(p[0], y, p[1]), len, text]; });
+    hl(1.6, HOUSE.frontW / 2, HOUSE.frontW, 1.6, 'house front');
+    hl(-HOUSE.depth - 0.4, HOUSE.backW / 2, HOUSE.backW, 1.6, 'house back');
+    hl(-HOUSE.depth / 2, -0.6, HOUSE.depth, 1.6, 'house depth');
+    hl(-7.4, -3.6, HOUSE.stripW, 0.4, 'parking strip width');
+    hl(-HOUSE.depth - HOUSE.platform - 0.8, 3.0, HOUSE.platform, 0.4, 'rear platform');
     this.refreshLabels();
   }
-  refreshLabels() { for (const l of this.labels) { l.el.textContent = fmtLen(l.len, this.units); } }
-  updateLabels(proj) { const on = $('#lyDims')?.checked; for (const l of this.labels) { if (!on) { l.el.style.display = 'none'; continue; } const A = SITE.plot[l.i], B = SITE.plot[(l.i + 1) % SITE.plot.length]; l.p.set((A[0] + B[0]) / 2, 1.2, (A[1] + B[1]) / 2); l.len = Math.hypot(B[0] - A[0], B[1] - A[1]); proj(l.p, l.el); } }
+  refreshLabels() { for (const l of this.labels) { const [, len, t] = l.get(); l.el.textContent = (t ? t + ' ' : '') + fmtLen(len, 'm') + ' · ' + fmtLen(len, 'ft'); } }
+  updateLabels(proj) { const on = $('#lyDims')?.checked; for (const l of this.labels) { if (!on) { l.el.style.display = 'none'; continue; } const [p, len, t] = l.get(); l.el.textContent = (t ? t + ' ' : '') + fmtLen(len, 'm') + ' · ' + fmtLen(len, 'ft'); proj(p, l.el); } }
 
   // ── sun ────────────────────────────────────────────────────────────────────
   applySun() { const [y, m, d] = this.date.split('-').map(Number); this.world.setSun(new Date(y, m - 1, d), this.hour); const sl = $('#hour'); if (sl) { sl.value = this.hour; $('#hourO').textContent = fmtHour(this.hour); $('#date').value = this.date; } this.queueAutosave?.(); }
@@ -109,16 +142,46 @@ class App {
   }
   setView(v, quiet, vp) {
     const segs = $$('#viewseg button');
-    if (v === 'walk') {
-      this.walking = true; this.tools.setTool('select'); const cam = this.world.camera; cam.fov = 70; cam.updateProjectionMatrix();
-      const w = vp || VIEWPOINTS.find(x => x.id === 'walk'); this.walk.enter(this.walkStartIsCurrent ? null : w.pos, this.walkStartIsCurrent ? null : w.target); this.walkStartIsCurrent = false;
-      segs.forEach(b => b.classList.toggle('on', b.dataset.view === 'walk')); if (!quiet) this.toast('Walk mode — W A S D to move, drag to look, Esc to exit');
+    if (v === 'walk' || v === 'tour') {
+      if (!this.walking) {
+        this.walking = true; this.tools.setTool('select'); this.tools.select(null);
+        const w = vp || VIEWPOINTS.find(x => x.id === 'walk'); this.walk.enter(w.pos, w.target);
+        this.setPhoto(null);
+      }
+      segs.forEach(b => b.classList.toggle('on', b.dataset.view === v)); $('#hud').classList.remove('hidden'); this.updateHud();
+      if (v === 'tour') this.startTour(); else { this.stopTour(true); if (!quiet) this.toast('Walking — W A S D to move, drag to look, Esc to leave'); }
     } else {
-      if (this.walking) { this.walk.exit(); this.walking = false; const p = this.world.camera.position, d = new THREE.Vector3(); this.world.camera.getWorldDirection(d); const o = this.world.orbit; o.target.copy(p).addScaledVector(d, 8); o.target.y = Math.max(0, o.target.y); o.update(); this.world.camera.fov = 55; this.world.camera.updateProjectionMatrix(); this.world.camera.position.y = Math.max(this.world.camera.position.y, 1.7); }
+      this.stopTour(true);
+      if (this.walking) { this.walk.exit(); this.walking = false; $('#hud').classList.add('hidden'); const p = this.world.camera.position, d = new THREE.Vector3(); this.world.camera.getWorldDirection(d); const o = this.world.orbit; o.target.copy(p).addScaledVector(d, 8); o.target.y = Math.max(0, o.target.y); o.update(); this.world.camera.fov = 50; this.world.camera.updateProjectionMatrix(); this.world.camera.position.y = Math.max(this.world.camera.position.y, 1.7); }
       segs.forEach(b => b.classList.toggle('on', b.dataset.view === v));
-      if (v === 'top') this.goTo(VIEWPOINTS.find(x => x.id === 'top')); else if (!quiet) { const cur = this.world.camera.position; if (cur.y > 70 || cur.y < .2) this.goTo(VIEWPOINTS[0]); }
+      if (v === 'top') this.goTo(VIEWPOINTS.find(x => x.id === 'top')); else if (!quiet) { const cur = this.world.camera.position; if (cur.y < 4 || cur.y > 70) this.goTo(VIEWPOINTS[0]); }
     }
   }
+  // ── guided tour ──
+  startTour() {
+    const t0 = TOUR[0]; this.walk.cam.position.set(t0.p[0], this.walk.eye, t0.p[1]);
+    this.tour.speed = 1.25 * this.walk.pace; this.tour.start(0);
+    document.body.classList.add('touring'); $('#tourbar').classList.remove('hidden'); $('#tourPlay').textContent = '❚❚';
+  }
+  stopTour(silent) { if (this.tour) this.tour.stop(true); document.body.classList.remove('touring'); $('#tourbar')?.classList.add('hidden'); }
+  tourEnded(tookOver) {
+    document.body.classList.remove('touring'); $('#tourbar').classList.add('hidden');
+    $$('#viewseg button').forEach(b => b.classList.toggle('on', b.dataset.view === 'walk'));
+    this.toast(tookOver ? 'You have the controls — keep exploring' : 'Tour finished — keep walking, or press Tour to replay');
+  }
+  updateHud() {
+    const h = this.walk.height / 0.0254, ft = Math.floor(h / 12), inch = Math.round(h - ft * 12), e = this.walk.eye / 0.0254, eft = Math.floor(e / 12);
+    $('#hud').textContent = `${ft}′ ${inch === 12 ? 0 : inch}″ person · eyes at ${eft}′ ${Math.round(e - eft * 12)}″`;
+    $('#eyeInfo').textContent = `Eyes at ${eft}′ ${(e - eft * 12).toFixed(1)}″ (${this.walk.eye.toFixed(2)} m). The camera sits at your eye height so proportions and perspective look real.`;
+  }
+  // ── edit lock ──
+  setEditMode(on, quiet) {
+    this.editMode = !!on; document.body.classList.toggle('editing', this.editMode);
+    const b = $('#editBtn'); if (b) { b.classList.toggle('on', this.editMode); b.textContent = this.editMode ? '✏ Editing' : '✏ Edit'; }
+    if (!this.editMode && this.tools) { this.tools.setTool('select'); this.tools.select(null); }
+    if (!quiet) this.toast(this.editMode ? 'Edit mode on — you can add, move and paint things' : 'View-only mode — nothing can be moved by accident');
+  }
+  ensureEdit() { if (!this.editMode) this.setEditMode(true, true); }
   /** keep the 3D view's framing identical to a 4:3 photo (object-fit: cover) so the overlay lines up */
   photoFov(vfov) {
     const ar = this.world.camera.aspect, v = vfov * D2R;
@@ -141,6 +204,7 @@ class App {
       const t = this.tween; t.t = Math.min(1, t.t + dt / .9); const k = t.t * t.t * (3 - 2 * t.t), o = this.world.orbit;
       cam.position.lerpVectors(t.from.pos, t.to.pos, k); o.target.lerpVectors(t.from.tgt, t.to.tgt, k); cam.fov = t.from.fov + (t.to.fov - t.from.fov) * k; cam.updateProjectionMatrix(); o.update(); if (t.t >= 1) this.tween = null;
     } else if (!this.walking) { this.world.orbit.update(); if (cam.position.y < .45) { cam.position.y = .45; } }
+    if (this.autoRes && dt > 0) { const f = this._fa; f.n++; f.t += dt; if (f.n >= 70) { const fps = f.n / f.t, r = this.world.renderer, cur = r.getPixelRatio(); f.n = 0; f.t = 0; if (fps < 30 && cur > 1) { r.setPixelRatio(Math.max(1, cur - 0.25)); this.world.resize(); } else if (fps > 54 && cur < this.maxPR) { r.setPixelRatio(Math.min(this.maxPR, cur + 0.25)); this.world.resize(); } } }
     if (this.playing) { this.hour += dt * 1.6; if (this.hour > 19.8) this.hour = 5; this.applySun(); }
     const d = new THREE.Vector3(); cam.getWorldDirection(d); const br = Math.atan2(d.x, -d.z) / D2R; const n = $('#compass i'); if (n) n.style.transform = `rotate(${-br}deg)`;
     if (this.walking) { const p = cam.position; p.x = Math.max(-70, Math.min(70, p.x)); p.z = Math.max(-60, Math.min(60, p.z)); }
@@ -157,14 +221,15 @@ class App {
     this.modal(`<h3>Welcome to the Shabbir Villa 3D studio</h3>
     <p>A to-scale model of the property, built from your map and photos. Use it to try ideas before touching the real garden.</p>
     <ul>
-      <li><b>Look around:</b> drag to orbit, right-drag (or two-finger drag) to pan, scroll to zoom. <b>Walk</b> puts you at eye height.</li>
-      <li><b>Add:</b> pick a plant or structure on the left, click the ground to place it. Click an item to select and drag it; <kbd>Q</kbd>/<kbd>E</kbd> rotate, <kbd>[</kbd>/<kbd>]</kbd> resize, <kbd>Del</kbd> delete.</li>
+      <li><b>Look around:</b> drag to orbit, right-drag (or two-finger drag) to pan, scroll to zoom. Nothing can be moved by accident — the model is <b>view-only</b> until you switch on <b>✏ Edit</b>.</li>
+      <li><b>Walk &amp; Tour:</b> <b>Tour</b> glides you round the whole property; <b>Walk</b> lets you steer at the eye height of a 5′ 10″ person (change it in the Walk panel).</li>
+      <li><b>Edit mode:</b> pick a plant or structure on the left, click the ground to place it. Click an item to select and drag it; <kbd>Q</kbd>/<kbd>E</kbd> rotate, <kbd>[</kbd>/<kbd>]</kbd> resize, <kbd>Del</kbd> delete.</li>
       <li><b>Ground:</b> paint lawn, gravel, paving, beds — brush or fill an outline.</li>
       <li><b>Sun:</b> slide the time and date to see real shadows. “Evening lights” shows lamps at dusk.</li>
       <li><b>Before / After</b> flips between the garden today and your design. <b>Share</b> makes a link that contains only your changes.</li>
       <li><b>Accuracy:</b> overlay your own photos on the 3D view and correct dimensions once you have tape-measured them.</li>
     </ul>
-    <p style="color:#94a39a">Sizes and positions were estimated from a satellite screenshot and photos — treat them as ±1 m until corrected in the Accuracy tab.</p>`, [{ label: 'Start exploring', primary: true }]);
+    <p style="color:#94a39a">The plot, house and parking strip use your hand-measured sketch (tick “Boundary dimensions” in the Sun tab to see them on the model). Positions of plants and small objects come from your photos and video, so treat those as about ±1 m.</p>`, [{ label: 'Start exploring', primary: true }]);
   }
 
   // ═════════════════════════════════════ UI ═════════════════════════════════
@@ -176,7 +241,7 @@ class App {
       const was = b.classList.contains('on'); const mobile = matchMedia('(max-width:860px)').matches;
       if (mobile && was) { side.classList.toggle('collapsed'); document.body.classList.toggle('sheet-closed', side.classList.contains('collapsed')); setTimeout(() => this.world.resize(), 280); return; } side.classList.remove('collapsed'); document.body.classList.remove('sheet-closed');
       $$('#rail button').forEach(x => x.classList.toggle('on', x === b)); $$('section[data-panel]').forEach(s => s.classList.toggle('on', s.dataset.panel === b.dataset.tab));
-      if (b.dataset.tab !== 'add' && tools.tool === 'place') tools.setTool('select'); if (b.dataset.tab === 'ground') this.enterPaint(); else if (tools.tool === 'paint' || tools.tool === 'poly') tools.setTool('select');
+      if (b.dataset.tab !== 'add' && tools.tool === 'place') tools.setTool('select'); if (b.dataset.tab === 'ground') { if (this.editMode) this.enterPaint(); } else if (tools.tool === 'paint' || tools.tool === 'poly') tools.setTool('select');
       if (b.dataset.tab !== 'calib') { if (tools.tool === 'calibrate') tools.setTool('select'); $('#dragCorners').checked = false; this.showHandles(false); }
     });
     $('#collapse').onclick = () => { side.classList.toggle('collapsed'); $('#collapse').textContent = side.classList.contains('collapsed') ? '›' : '‹'; setTimeout(() => this.world.resize(), 280); };
@@ -186,14 +251,40 @@ class App {
     this.bindTop(); this.bindEnv(); this.bindGround(); this.bindInspector(); this.bindDesigns(); this.bindCalib();
     $('#toolbar').addEventListener('click', e => { const b = e.target.closest('button[data-tool]'); if (!b) return; tools.setTool(b.dataset.tool); });
     window.addEventListener('keydown', e => { if (e.target.matches('input,textarea,select')) return; if (e.key === 'v' || e.key === 'V') tools.setTool('select'); if (e.key === 'm' || e.key === 'M') tools.setTool('measure'); if (e.key === 'Escape' && this.walking) this.setView('orbit'); });
-    window.addEventListener('resize', () => { this.world.resize(); this.fitFovToPhoto(); });
+    window.addEventListener('resize', () => {
+      this.world.resize(); this.fitFovToPhoto();
+      if (matchMedia('(max-width:860px)').matches && !this._sheetTouched) { side.classList.add('collapsed'); document.body.classList.add('sheet-closed'); }   // phones: start with the panel tucked away
+    });
+    $('#rail').addEventListener('click', () => { this._sheetTouched = true; });
+    this.bindWalk(); this.setEditMode(false, true);
     this.syncHistoryButtons(); this.applySun(); this.onToolChanged('select');
     if (this.source === 'link') this.toast('Opened a shared design'); else if (this.source === 'autosave') this.toast('Restored your last session — Designs › Reset to start over', 4200);
   }
 
+  bindWalk() {
+    const w = this.walk;
+    const setH = () => { const ft = +$('#hFt').value || 5, inch = +$('#hIn').value || 0; w.setHeight((ft * 12 + inch) * 0.0254); this.updateHud(); };
+    $('#hFt').oninput = $('#hIn').oninput = setH; setH();
+    $('#pace').oninput = e => { w.pace = +e.target.value; $('#paceO').textContent = w.pace < .8 ? 'Slow' : w.pace > 1.25 ? 'Brisk' : 'Relaxed'; this.tour.speed = 1.25 * w.pace; };
+    $('#fov').oninput = e => { w.setFov(+e.target.value); $('#fovO').textContent = e.target.value + '°'; };
+    $('#bobOn').onchange = e => { w.bob = e.target.checked; };
+    $('#tourStart').onclick = () => this.setView('tour');
+    $('#walkStart').onclick = () => this.setView('walk');
+    $('#walkGate').onclick = () => { if (!this.walking) this.setView('walk'); const g = VIEWPOINTS.find(x => x.id === 'walk'); this.stopTour(true); this.walk.enter(g.pos, g.target); $$('#viewseg button').forEach(b => b.classList.toggle('on', b.dataset.view === 'walk')); };
+    $('#tourPlay').onclick = () => { if (this.tour.playing) { this.tour.pause(); $('#tourPlay').textContent = '▶'; } else { this.tour.resume(); $('#tourPlay').textContent = '❚❚'; } };
+    $('#tourStop').onclick = () => { this.tour.takeOver(); };
+    $('.tprog').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); this.tour.seek((e.clientX - r.left) / r.width); };
+  }
   bindTop() {
     const { tools, designer: d } = this;
-    $$('#viewseg button').forEach(b => b.onclick = () => { if (b.dataset.view === 'walk') { if (this.walking) this.setView('orbit'); else { this.walkStartIsCurrent = this.world.camera.position.y < 4 && false; this.setView('walk'); } } else this.setView(b.dataset.view); });
+    $$('#viewseg button').forEach(b => b.onclick = () => {
+      const v = b.dataset.view;
+      if (v === 'walk') { if (this.walking && !document.body.classList.contains('touring')) this.setView('orbit'); else this.setView('walk'); }
+      else if (v === 'tour') this.setView('tour');
+      else this.setView(v);
+    });
+    $('#editBtn').onclick = () => this.setEditMode(!this.editMode);
+    document.querySelectorAll('[data-act=edit-on]').forEach(x => x.onclick = () => this.setEditMode(true));
     $('#vpsel').onchange = e => { const vp = VIEWPOINTS.find(v => v.id === e.target.value); if (vp) this.goTo(vp); };
     $('#undoBtn').onclick = () => { d.undo(); tools.select(null); }; $('#redoBtn').onclick = () => { d.redo(); tools.select(null); };
     $('#beforeBtn').onclick = () => this.toggleBefore();
@@ -219,7 +310,7 @@ class App {
         if (active !== 'All' && active !== cat) continue;
         const entries = Object.entries(CATALOG).filter(([k, v]) => v.cat === cat && (!q || (v.label + ' ' + (v.note || '')).toLowerCase().includes(q)));
         if (!entries.length) continue; if (active === 'All') { const h = document.createElement('div'); h.className = 'catlabel'; h.textContent = cat; grid.appendChild(h); }
-        for (const [k, v] of entries) { const t = document.createElement('button'); t.className = 'tile'; t.dataset.type = k; t.innerHTML = `<span class="ic">${v.icon}</span><span>${v.label}</span>${v.note ? `<small>${v.note}</small>` : ''}`; t.onclick = () => { if (this.before) { this.toast('Switch back to “After” to edit'); return; } this.tools.startPlace(k); }; grid.appendChild(t); }
+        for (const [k, v] of entries) { const t = document.createElement('button'); t.className = 'tile'; t.dataset.type = k; t.innerHTML = `<span class="ic">${v.icon}</span><span>${v.label}</span>${v.note ? `<small>${v.note}</small>` : ''}`; t.onclick = () => { if (this.before) { this.toast('Switch back to “After” to edit'); return; } this.ensureEdit(); this.tools.startPlace(k); }; grid.appendChild(t); }
       }
       this.markTile();
     };
@@ -274,7 +365,7 @@ class App {
   // ── ground ─────────────────────────────────────────────────────────────────
   buildSurfaces() {
     const host = $('#surfaces'); host.innerHTML = '';
-    GROUND.forEach((g, i) => { const b = document.createElement('button'); b.className = 'sw' + (i === 0 ? ' on' : ''); const bg = g.tex.startsWith('#') ? `background:${g.color}` : `background-image:url(assets/tex/${g.tex}.jpg)`; b.innerHTML = `<i style="${bg}"></i><span>${g.label}</span>`; b.onclick = () => { this.tools.brush.layer = i; $$('.sw', host).forEach(x => x.classList.toggle('on', x === b)); if (this.tools.tool !== 'paint' && this.tools.tool !== 'poly') this.enterPaint(); }; host.appendChild(b); });
+    GROUND.forEach((g, i) => { const b = document.createElement('button'); b.className = 'sw' + (i === 0 ? ' on' : ''); const bg = g.tex.startsWith('#') ? `background:${g.color}` : `background-image:url(assets/tex/${g.tex}.jpg)`; b.innerHTML = `<i style="${bg}"></i><span>${g.label}</span>`; b.onclick = () => { this.tools.brush.layer = i; $$('.sw', host).forEach(x => x.classList.toggle('on', x === b)); this.ensureEdit(); if (this.tools.tool !== 'paint' && this.tools.tool !== 'poly') this.enterPaint(); }; host.appendChild(b); });
   }
   enterPaint() { if (this.before) { this.toast('Switch back to “After” to edit'); return; } this.tools.setTool(this.paintMode === 'area' ? 'poly' : 'paint'); }
   bindGround() {
@@ -300,19 +391,20 @@ class App {
     $('#lyGate').onchange = e => { this.gateOpen = e.target.checked; this.boundary.setGateOpen(this.gateOpen); this.updateColliders(); };
     $('#lyPlants').onchange = e => ['Trees', 'Palms', 'Shrubs & flowers'].forEach(c => this.designer.setCategoryVisible(c, e.target.checked));
     $('#lyExisting').onchange = e => this.designer.setExistingVisible(e.target.checked);
-    $('#lySurround').onchange = e => { this.surround.visible = e.target.checked; };
     $('#lyShadow').onchange = e => { w.sun.castShadow = e.target.checked; w.scene.traverse(o => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => m.needsUpdate = true); } }); };
     this._fog = w.scene.fog; $('#lyRoof').onchange = e => { w.scene.fog = e.target.checked ? this._fog : null; };
     $$('#units button').forEach(b => b.onclick = () => { this.units = b.dataset.u; $$('#units button').forEach(x => x.classList.toggle('on', x === b)); this.tools.setUnits(this.units); this.refreshEdgeInputs(); });
     $$('#quality button').forEach(b => b.onclick = () => { $$('#quality button').forEach(x => x.classList.toggle('on', x === b)); this.setQuality(b.dataset.q); });
-    this.setQuality(matchMedia('(max-width:860px)').matches || devicePixelRatio > 2.2 ? 'low' : 'med', true);
+    this.setQuality(matchMedia('(max-width:860px)').matches ? 'low' : 'auto', true);
   }
   setQuality(q, sync) {
-    const w = this.world, r = w.renderer, dpr = window.devicePixelRatio || 1;
-    r.setPixelRatio(q === 'low' ? 1 : q === 'med' ? Math.min(dpr, 1.5) : Math.min(dpr, 2.25));
+    const mode = q; const w = this.world, r = w.renderer, dpr = window.devicePixelRatio || 1;
+    this.autoRes = q === 'auto'; this.maxPR = q === 'auto' ? Math.min(dpr, 2) : 0; this._pr = null; this._fa = { n: 0, t: 0 };
+    r.setPixelRatio(q === 'low' ? 1 : q === 'med' ? Math.min(dpr, 1.5) : q === 'auto' ? Math.min(dpr, 1.75) : Math.min(dpr, 2.25));
+    if (q === 'auto') q = 'high';
     const sz = q === 'low' ? 2048 : 4096; if (w.sun.shadow.mapSize.x !== sz) { w.sun.shadow.map?.dispose(); w.sun.shadow.map = null; w.sun.shadow.mapSize.set(sz, sz); }
     this.ground.tuftDensity = q === 'low' ? .4 : q === 'med' ? .75 : 1; $('#tuftDen').value = this.ground.tuftDensity; $('#tuftO').textContent = Math.round(this.ground.tuftDensity * 100) + '%'; this.designer._tufts();
-    w.resize(); if (sync) $$('#quality button').forEach(x => x.classList.toggle('on', x.dataset.q === q));
+    w.resize(); $$('#quality button').forEach(x => x.classList.toggle('on', x.dataset.q === mode));
   }
 
   // ── designs / sharing ──────────────────────────────────────────────────────

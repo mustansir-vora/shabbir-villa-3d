@@ -28,6 +28,8 @@ export class Ground {
     const mk = (data) => { const t = new THREE.DataTexture(data, RES, RES, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; };
     this.texA = mk(this.a); this.texB = mk(this.b);
     this.onChange = null;
+    this.aoRect = new THREE.Vector4(-40, -34, 80, 68);                                        // minX, minZ, sizeX, sizeZ (world)
+    this.aoTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); this.aoTex.needsUpdate = true;
     this._buildMesh();
     this._buildTufts();
     this.bake([]);
@@ -41,6 +43,8 @@ export class Ground {
     const noise = TX.noiseTex();
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.splatA = { value: this.texA }; sh.uniforms.splatB = { value: this.texB }; sh.uniforms.noiseT = { value: noise };
+      this._plotU = { value: SITE.plot.map(p => new THREE.Vector2(p[0], p[1])) }; sh.uniforms.uPoly = this._plotU;
+      this._uAo = sh.uniforms.aoTex = { value: this.aoTex }; sh.uniforms.aoRect = { value: this.aoRect };
       texs.forEach((t, i) => (sh.uniforms['t' + i] = { value: t }));
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
@@ -53,7 +57,11 @@ export class Ground {
       const norm = Array.from({ length: 8 }, (_, i) => `w${i} /= tot;`).join(' ');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-varying vec3 vWPos; uniform sampler2D splatA, splatB, noiseT; ${samplers}
+varying vec3 vWPos; uniform sampler2D splatA, splatB, noiseT, aoTex; uniform vec4 aoRect; uniform vec2 uPoly[${SITE.plot.length}]; ${samplers}
+float sdPoly(vec2 p){ float d = dot(p - uPoly[0], p - uPoly[0]); float s = 1.0;
+  for (int i = 0, j = ${SITE.plot.length - 1}; i < ${SITE.plot.length}; j = i, i++) { vec2 e = uPoly[j] - uPoly[i]; vec2 w = p - uPoly[i]; vec2 b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0); d = min(d, dot(b, b));
+    bvec3 c = bvec3(p.y >= uPoly[i].y, p.y < uPoly[j].y, e.x * w.y > e.y * w.x); if (all(c) || all(not(c))) s *= -1.0; }
+  return s * sqrt(d); }
 vec3 lay(sampler2D t, vec2 p, float sc){
   vec2 uv = p / sc;
   vec3 a = texture2D(t, uv).rgb;
@@ -77,11 +85,43 @@ vec3 lay(sampler2D t, vec2 p, float sc){
   vec3 col = vec3(0.0);
   ${lays}
   float macro = 0.7 + 0.6 * (texture2D(noiseT, wp * 0.011).r * 0.6 + texture2D(noiseT, wp * 0.037 + 0.3).r * 0.4);
-  diffuseColor.rgb *= col * macro;
+  float micro = 0.84 + 0.32 * texture2D(noiseT, wp * 2.9).r;
+  vec2 auv = (wp - aoRect.xy) / aoRect.zw; float ao = (auv.x > 0.0 && auv.x < 1.0 && auv.y > 0.0 && auv.y < 1.0) ? texture2D(aoTex, auv).r : 1.0;
+  col *= macro * micro * (0.32 + 0.68 * ao);
+  // anything outside the plot is a clean neutral base — only the property is shown
+  float sd = sdPoly(wp);
+  vec3 outside = vec3(0.40, 0.385, 0.35) * (0.93 + 0.14 * texture2D(noiseT, wp * 0.08).r);
+  diffuseColor.rgb *= mix(col, outside, smoothstep(-0.1, 0.35, sd));
 }`);
     };
     this.mesh = new THREE.Mesh(geo, mat); this.mesh.receiveShadow = true; this.mesh.name = 'ground';
     this.scene.add(this.mesh);
+  }
+
+  /** Soft contact / canopy shade painted from top-down shapes (world metres).
+   *  shapes = { polys:[{pts,a}], lines:[{a:[x,z],b:[x,z],w,al}], discs:[{x,z,r,a}] } */
+  buildAO(shapes) {
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of SITE.plot) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
+    const m = 5; x0 -= m; z0 -= m; x1 += m; z1 += m; const W = 1024, Hh = Math.round(W * (z1 - z0) / (x1 - x0)), k = W / (x1 - x0);
+    this.aoRect.set(x0, z0, x1 - x0, z1 - z0);
+    const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+    const tx = x => (x - x0) * k, tz = z => (z - z0) * k;
+    const soft = mk(W, Hh), sg = soft.getContext('2d'), hard = mk(W, Hh), hg = hard.getContext('2d');
+    sg.fillStyle = '#fff'; sg.fillRect(0, 0, W, Hh); hg.fillStyle = '#fff'; hg.fillRect(0, 0, W, Hh);
+    for (const d of shapes.discs || []) { const gr = sg.createRadialGradient(tx(d.x), tz(d.z), 0, tx(d.x), tz(d.z), d.r * k); gr.addColorStop(0, `rgba(0,0,0,${d.a})`); gr.addColorStop(.65, `rgba(0,0,0,${d.a * .55})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = gr; sg.beginPath(); sg.arc(tx(d.x), tz(d.z), d.r * k, 0, 7); sg.fill(); }
+    for (const pl of shapes.polys || []) { hg.fillStyle = `rgba(0,0,0,${pl.a})`; hg.beginPath(); pl.pts.forEach((p, i) => i ? hg.lineTo(tx(p[0]), tz(p[1])) : hg.moveTo(tx(p[0]), tz(p[1]))); hg.closePath(); hg.fill(); }
+    for (const l of shapes.lines || []) { hg.strokeStyle = `rgba(0,0,0,${l.al})`; hg.lineWidth = l.w * k; hg.lineCap = 'round'; hg.beginPath(); hg.moveTo(tx(l.a[0]), tz(l.a[1])); hg.lineTo(tx(l.b[0]), tz(l.b[1])); hg.stroke(); }
+    // blur the hard layer (contact shadows) — canvas filter where available, else down/up-sample
+    const out = mk(W, Hh), og = out.getContext('2d'); og.fillStyle = '#fff'; og.fillRect(0, 0, W, Hh);
+    const blurred = mk(W, Hh), bg = blurred.getContext('2d');
+    if ('filter' in bg) { bg.filter = `blur(${Math.round(.45 * k)}px)`; bg.drawImage(hard, 0, 0); bg.filter = 'none'; }
+    else { const sm = mk(W / 8, Hh / 8); sm.getContext('2d').drawImage(hard, 0, 0, W / 8, Hh / 8); bg.imageSmoothingEnabled = true; bg.imageSmoothingQuality = 'high'; bg.drawImage(sm, 0, 0, W, Hh); }
+    og.globalCompositeOperation = 'multiply'; og.drawImage(blurred, 0, 0); 
+    const sb = mk(W, Hh), sbg = sb.getContext('2d'); if ('filter' in sbg) { sbg.filter = `blur(${Math.round(.9 * k)}px)`; sbg.drawImage(soft, 0, 0); sbg.filter = 'none'; } else sbg.drawImage(soft, 0, 0);
+    og.drawImage(sb, 0, 0);
+    const t = new THREE.CanvasTexture(out); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.flipY = false;
+    if (this.aoTex && this.aoTex.dispose) this.aoTex.dispose(); this.aoTex = t;
+    if (this._uAo) this._uAo.value = t;
   }
 
   // ── grass tufts (instanced) ────────────────────────────────────────────────
@@ -89,7 +129,7 @@ vec3 lay(sampler2D t, vec2 p, float sc){
     const quad = (rot) => { const g = new THREE.PlaneGeometry(0.6, 0.6); g.translate(0, 0.3, 0); g.rotateY(rot); return g; };
     const geo = mergeSimple([quad(0), quad(Math.PI / 2), quad(Math.PI / 4), quad(-Math.PI / 4)]);
     const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-    const mat = new THREE.MeshStandardMaterial({ map: TX.tuftTex(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1, color: 0xffffff });
+    const mat = new THREE.MeshStandardMaterial({ map: TX.tuftTex(), alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1, color: 0xffffff });
     this.maxTufts = 52000;
     this.tufts = new THREE.InstancedMesh(geo, mat, this.maxTufts);
     this.tufts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -176,6 +216,7 @@ vec3 lay(sampler2D t, vec2 p, float sc){
     this.texA.needsUpdate = true; this.texB.needsUpdate = true;
   }
   rebuild(userOps) { this.bake(userOps); }
+  updatePlot() { if (this._plotU) SITE.plot.forEach((p, i) => this._plotU.value[i].set(p[0], p[1])); }
   upload() { this.texA.needsUpdate = true; this.texB.needsUpdate = true; }
 }
 

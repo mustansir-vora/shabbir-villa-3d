@@ -78,3 +78,8 @@ export function defaultParams(t) {
   const out = {}; const p = CATALOG[t]?.params; if (!p) return out;
   for (const [k, v] of Object.entries(p)) out[k] = v.def; return out;
 }
+
+/** approximate canopy radius (m, at scale 1) — used to paint soft shade on the ground */
+export const CANOPY = { raintree: 7, gulmohar: 5.5, neem: 4.6, mango: 4.4, jamun: 4.4, karanj: 5, ashoka: 1.6, guava: 2.4, lemon: 1.9, curry_tree: 2.2, plumeria: 3.0, coconut: 3.8, royal_palm: 3.8, areca: 1.9, banana: 2.0, bamboo: 1.6, thuja: 0.7, bougainvillea: 1.9, hibiscus: 1.2, ixora: 1.0, shrub: 1.1, topiary: 0.9, agave: 0.8 };
+/** approximate trunk radius for walk-mode collisions */
+export const TRUNK = { raintree: .5, gulmohar: .35, neem: .3, mango: .35, jamun: .35, karanj: .35, ashoka: .2, guava: .15, lemon: .12, curry_tree: .15, plumeria: .3, coconut: .22, royal_palm: .32, areca: .5, banana: .45, bamboo: .7, thuja: .5, bougainvillea: .8, hibiscus: .5, ixora: .5, shrub: .55, topiary: .6, agave: .5 };
